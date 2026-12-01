@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 import sqlite3
+import shlex
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -15,10 +16,15 @@ from xs_paper_flow.common import digest, load, save, sha256
 
 def dataset():
     points = []
+    benchmarks = ['perlbench', 'bzip2', 'gcc', 'mcf', 'gobmk', 'hmmer', 'sjeng',
+                  'libquantum', 'h264ref', 'omnetpp', 'astar', 'xalancbmk',
+                  'bwaves', 'gamess', 'milc', 'zeusmp', 'gromacs', 'cactusADM',
+                  'leslie3d', 'namd', 'dealII', 'soplex', 'povray', 'calculix',
+                  'GemsFDTD', 'tonto', 'lbm', 'wrf', 'sphinx3']
     for bm in range(29):
         for i in range(5):
-            workload = f'bm{bm}_input{int(i > 0 and bm < 26)}'
-            points.append(dict(id=f'{workload}/{i}', workload=workload, benchmark=f'bm{bm}',
+            workload = f'{benchmarks[bm]}_input{int(i > 0 and bm < 26)}'
+            points.append(dict(id=f'{workload}/{i}', workload=workload, benchmark=benchmarks[bm],
                  suite='int' if bm < 12 else 'fp', weight=.1, instructions=1000000000.,
                  baseline_cpi=1., seconds=100., tea={}, profile_scope='test_fixture'))
     return dict(points=points, changes=[], sources={}, inventory=[], limitations=[])
@@ -32,10 +38,26 @@ class Fixture(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.dataset = dataset()
+        archive = self.root / 'archive'
+        (archive / 'json').mkdir(parents=True)
+        (archive / 'gcpt').mkdir()
+        (archive / 'gcpt/gcpt.bin').write_text('fixture restorer')
+        profile = {}
+        for p in self.dataset['points']:
+            profile.setdefault(p['workload'], dict(insts=p['instructions'], points={}))['points'][p['id'].rsplit('/', 1)[1]] = p['weight']
+        save(archive / 'json/checkpoints_cov0.3.json', profile)
+        self.archive = archive
+        patcher = patch('xs_paper_flow.common.ARCHIVE', archive)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        proof = patch('xs_paper_flow.auditor.verify_impl', return_value=True)
+        proof.start()
+        self.addCleanup(proof.stop)
 
     def identity(self):
         result = dict(git_sha='a' * 40, source_base_git_sha='b' * 40,
-                      profile_sha256='c' * 64, restorer_sha256='d' * 64)
+                      profile_sha256=sha256(self.archive / 'json/checkpoints_cov0.3.json'),
+                      restorer_sha256=sha256(self.archive / 'gcpt/gcpt.bin'))
         for key in ('binary', 'ref', 'config_script'):
             p = self.root / key
             p.write_text('test fixture ' + key)
@@ -48,15 +70,34 @@ class Fixture(unittest.TestCase):
         self.ini = self.root / 'config.ini'
         self.ini.write_text('[system.cpu]\ntype=DerivO3CPU\nenable_difftest=true\n'
                             'enable_mem_dedup=true\nenableTea=true\nenableDip=true\n'
-                            'warmupInstCount=20000000\nmax_insts_any_thread=40000000\n')
+                            'warmupInstCount=20000000\nmax_insts_any_thread=40000000\n'
+                            + 'difftest_ref_so=' + baseline['identity']['ref'] + '\n')
         stats = self.root / 'stats.txt'
         stats.write_text('---------- Begin Simulation Statistics ----------\n'
+                         'system.cpu.committedInsts 20000000 # warmup\n'
+                         'system.cpu.numCycles 30000000 # warmup\n'
+                         '---------- End Simulation Statistics ----------\n'
+                         '---------- Begin Simulation Statistics ----------\n'
                          'system.cpu.committedInsts 20000000 # count\n'
                          'system.cpu.numCycles 30000000 # count\n'
                          '---------- End Simulation Statistics ----------\n')
-        log = self.root / 'run.log'
-        log.write_text('Exiting because a thread reached the max instruction count\n')
         for point in self.dataset['points']:
+            folder = self.root / point['id']
+            folder.mkdir(parents=True, exist_ok=True)
+            driver = folder / 'driver.py'
+            identity = baseline['identity']
+            driver.write_text('import runpy,sys\nfrom _m5 import core\ncore.seedRandom(1)\n'
+                + f'sys.path.insert(0, {str(Path(identity["config_script"]).parent.parent)!r})\n'
+                + f'runpy.run_path({identity["config_script"]!r}, run_name="__m5_main__")\n')
+            checkpoint = self.archive / 'checkpoint' / point['id'] / 'fixture_memory_.zstd'
+            checkpoint.parent.mkdir(parents=True, exist_ok=True)
+            checkpoint.write_text(json.dumps(point['id']))
+            command = [identity['binary'], '--outdir=' + str(folder), str(driver), '--difftest-ref-so=' + identity['ref'],
+                       '--generic-rv-cpt=' + str(checkpoint), '--gcpt-restorer=' + str(self.archive / 'gcpt/gcpt.bin')]
+            save(folder / 'launch.json', dict(command=command, job=dict(id=point['id'],
+                 identity=identity, parameter_args=[], checkpoint=str(checkpoint)), checkpoint_sha256=digest(point['id'])))
+            log = folder / 'run.log'
+            log.write_text('command line: ' + shlex.join(command) + '\nExiting @ tick 999 because a thread reached the max instruction count\n')
             row = dict(id=point['id'], status='success', node='node033', returncode=0,
                  instructions=20000000, cycles=30000000, difftest_failures=0,
                  wall_seconds=100., ini=str(self.ini), ini_sha256=sha256(self.ini),
@@ -117,11 +158,18 @@ class ContractTests(Fixture):
         with self.assertRaises(ValueError):
             schemas.validate('eval_ledger', a)
 
-    def test_short_roi_cannot_be_formal(self):
+    def test_nonpositive_roi_cannot_be_formal(self):
         a, _ = self.pair()
-        a['points'][0]['instructions'] = 100000
+        a['points'][0]['instructions'] = 0
         with self.assertRaises(ValueError):
             schemas.validate('eval_ledger', a)
+
+    def test_native_retirement_group_uses_actual_denominator(self):
+        a, _ = self.pair()
+        a['points'][0]['instructions'] = 20000013
+        schemas.validate('eval_ledger', a)
+        a['points'][0]['instructions'] = 19999980
+        schemas.validate('eval_ledger', a)
 
 
 class RunnerTests(Fixture):
@@ -148,6 +196,12 @@ class RunnerTests(Fixture):
         with self.assertRaises(ValueError):
             runner.pending(a, 2)
 
+    def test_results_without_launch_ids_are_rejected(self):
+        a, _ = self.pair()
+        a['launches'] = []
+        with self.assertRaises(ValueError):
+            runner.pending(a, 1)
+
     def test_node035_prohibited_before_ssh(self):
         with patch('subprocess.run') as run:
             with self.assertRaises(ValueError):
@@ -172,6 +226,53 @@ class RunnerTests(Fixture):
         self.ini.write_text(self.ini.read_text().replace('enableDip=true', 'enableDip=false'))
         with self.assertRaises(ValueError):
             runner.validate_native_ini(self.ini)
+
+    def test_classification_reads_native_raw_evidence(self):
+        a, _ = self.pair()
+        record = a['points'][0]
+        out = Path(record['log']).parent
+        (out / 'm5out').mkdir()
+        (out / 'm5out/config.ini').symlink_to(record['ini'])
+        (out / 'm5out/stats.txt').symlink_to(record['stats'])
+        measured, closure = runner.classify(record, out)
+        self.assertEqual(measured['status'], 'success', closure)
+        self.assertEqual(measured['instructions'], 20000000)
+        self.assertTrue(closure['passed'])
+        self.assertFalse((out / 'result.json').exists())
+
+    def test_resume_reserved_but_unsubmitted_launch_without_duplicate(self):
+        a, _ = self.pair()
+        success = a['points'][0]
+        name = success['id']
+        a['points'] = [dict(success, status='running')]
+        a['launches'] = [name]
+        path = self.root / 'ledger.json'
+        save(path, a)
+        samples = [dict(node=n, cpu_busy=.1, available_gib=200, admitted=True,
+                        gem5_pids=[], task_pids=[]) for n in runner.NODES]
+        states = [{name: dict(ready=False, launched=False, busy=False)},
+                  {name: dict(ready=True, launched=True, busy=False)}]
+        with (patch.object(runner, 'RUNTIME', self.root / 'runtime'),
+              patch.object(runner, 'probe_all', return_value=samples),
+              patch.object(runner, 'remote_state', side_effect=states),
+              patch.object(runner, 'point_job', return_value={}),
+              patch.object(runner, 'submit', return_value=True) as submitted,
+              patch.object(runner, 'collect'),
+              patch.object(runner, 'revalidate', return_value=success),
+              patch('time.sleep')):
+            result = runner.evaluate(path, self.dataset, 1, nodes=['node033'], max_jobs=1, selected=[name])
+        submitted.assert_called_once()
+        self.assertEqual(result['launches'], [name])
+        self.assertEqual(result['points'][0]['status'], 'success')
+
+    def test_existing_worker_launch_is_not_reexecuted(self):
+        out = self.root / 'existing'
+        out.mkdir()
+        save(out / 'launch.json', {})
+        with patch('subprocess.run') as execute:
+            with self.assertRaisesRegex(ValueError, 'Existing launch'):
+                runner.worker(dict(output=str(out)))
+            execute.assert_not_called()
 
 
 class AuditTests(Fixture):
@@ -210,6 +311,43 @@ class AuditTests(Fixture):
         Path(b['points'][0]['stats']).write_text('corrupted')
         self.assertFalse(auditor.audit(a, b, self.dataset)['passed'])
 
+    def test_candidate_cannot_self_authorize_wildcard_whitelist(self):
+        a, b = self.pair()
+        b['declared_config_changes'] = ['*']
+        result = auditor.audit(a, b, self.dataset)
+        self.assertFalse(result['checks']['whitelist_bound_to_spec'])
+
+    def test_actual_seed_driver_is_checked(self):
+        a, b = self.pair()
+        driver = self.root / a['points'][0]['id'] / 'driver.py'
+        driver.write_text(driver.read_text().replace('seedRandom(1)', 'seedRandom(2)'))
+        result = auditor.audit(a, b, self.dataset)
+        self.assertFalse(result['checks']['launch_identity_and_seed'])
+
+    def test_profile_weights_cannot_be_relabelled(self):
+        a, b = self.pair()
+        altered = deepcopy(self.dataset)
+        altered['points'][0]['weight'] *= 2
+        result = auditor.audit(a, b, altered)
+        self.assertFalse(result['checks']['weight_conservation'])
+
+    def test_incomplete_last_dump_and_missing_denominator_fail(self):
+        a, b = self.pair()
+        path = Path(b['points'][0]['stats'])
+        path.write_text(path.read_text() + 'Begin Simulation Statistics\n')
+        self.assertFalse(auditor.audit(a, b, self.dataset)['passed'])
+        with self.assertRaises(ValueError):
+            runner.parse_stats(path)
+
+    def test_late_error_terminal_and_assertion_fail(self):
+        a, b = self.pair()
+        p = b['points'][0]
+        path = Path(p['log'])
+        path.write_text(path.read_text() + 'Assertion x failed\nExiting @ tick 1000 because failure\n')
+        p['log_sha256'] = sha256(path)
+        result = auditor.audit(a, b, self.dataset)
+        self.assertFalse(result['checks']['normal_terminal_and_difftest'])
+
 
 class DiagnosisTests(Fixture):
     def test_score_uses_runtime_geomean(self):
@@ -220,6 +358,7 @@ class DiagnosisTests(Fixture):
         self.assertAlmostEqual(metrics['delta_spec06'], .25)
         self.assertAlmostEqual(metrics['delta_specint'], .25)
         self.assertTrue(all(r['weighted_delta_cpi'] < 0 for r in contributions))
+        self.assertAlmostEqual(sum(r['spec_log_contribution'] for r in contributions), math.log1p(.25))
 
     def test_score_subset_is_estimate_and_missing_bm_null(self):
         a, b = self.pair()
@@ -274,9 +413,41 @@ class DatabaseTests(Fixture):
             self.assertEqual(conn.execute('SELECT count(*) FROM slice_results').fetchone()[0], 145)
             self.assertEqual(conn.execute('SELECT count(*) FROM counter_values').fetchone()[0], 1)
             self.assertEqual(conn.execute('PRAGMA foreign_key_check').fetchall(), [])
+            values = conn.execute("SELECT value FROM aggregate_results WHERE level='workload' AND metric_id='weighted_cpi'").fetchall()
+            self.assertEqual(len(values), 55)
+            self.assertTrue(all(math.isclose(row[0], 1.5) for row in values))
         a['points'][0]['cycles'] += 1
         with self.assertRaises(ValueError):
             db.ingest(destination, a, self.dataset, 'bad')
+
+    def test_ingest_cannot_drop_points_or_change_counters(self):
+        _, destination = self.initialize()
+        a, _ = self.pair()
+        a['points'][0]['counters']['observed'] = 1.
+        db.ingest(destination, a, self.dataset, 'first')
+        for alteration in ('drop', 'counter'):
+            b = deepcopy(a)
+            if alteration == 'drop':
+                b['points'].pop()
+            else:
+                b['points'][0]['counters']['observed'] = 2.
+            with self.assertRaises(ValueError):
+                db.ingest(destination, b, self.dataset, 'conflict')
+
+    def test_only_independently_audited_full_run_is_published(self):
+        _, destination = self.initialize()
+        a, _ = self.pair()
+        initial = db.ingest(destination, a, self.dataset, 'evidence')
+        self.assertFalse(initial['full'])
+        with db.connect(destination, True) as conn:
+            self.assertEqual(conn.execute('SELECT status FROM runs').fetchone()[0], 'complete_unverified')
+        verdict = auditor.audit(a, a, self.dataset)
+        self.assertTrue(verdict['passed'], verdict['errors'])
+        final = db.ingest(destination, a, self.dataset, 'evidence', verdict)
+        self.assertTrue(final['full'])
+        with db.connect(destination, True) as conn:
+            self.assertEqual(conn.execute('SELECT status FROM runs').fetchone()[0], 'published')
+            self.assertEqual(conn.execute('SELECT DISTINCT status FROM slice_results').fetchone()[0], 'valid')
 
 
 class OrchestratorTests(Fixture):

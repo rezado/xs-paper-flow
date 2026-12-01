@@ -39,12 +39,17 @@ def main(argv=None):
             p.add_argument('--tier', type=int, choices=(1, 2, 3), required=True)
             p.add_argument('--nodes', nargs='+', default=runner.NODES, choices=runner.NODES)
             p.add_argument('--jobs', type=int, default=64)
+            p.add_argument('--points', nargs='+', help='Explicit Gate1 points; formal runs are reused by later tiers')
         if command == 'ingest':
             p.add_argument('--db', type=Path, default=ROOT / 'data/performance.sqlite')
+            p.add_argument('--audit', type=Path, help='Independent full verdict required for published DB status')
         if command == 'diagnose':
             p.add_argument('--spec', type=Path, required=True)
         if command == 'audit':
             p.add_argument('--tier', type=int, choices=(1, 2, 3), default=3)
+            p.add_argument('--spec', type=Path, help='Trusted paper spec binding the replacement-policy INI allowlist')
+            p.add_argument('--baseline-impl', type=Path, required=True)
+            p.add_argument('--impl', type=Path, required=True)
     p = sub.add_parser('flow')
     p.add_argument('--config', type=Path, required=True)
     p.add_argument('--state', type=Path, required=True)
@@ -70,12 +75,15 @@ def main(argv=None):
         elif args.command == 'plan':
             result = runner.tier_plan(load(args.dataset))
         elif args.command == 'evaluate':
-            result = runner.evaluate(args.ledger, load(args.dataset), args.tier, args.nodes, args.jobs)
+            result = runner.evaluate(args.ledger, load(args.dataset), args.tier, args.nodes, args.jobs, args.points)
         elif args.command == 'ingest':
-            result = db.ingest(args.db, load(args.ledger), load(args.dataset), str(args.ledger))
+            result = db.ingest(args.db, load(args.ledger), load(args.dataset), str(args.ledger),
+                               load(args.audit) if args.audit else None)
         elif args.command == 'audit':
             ledger = load(args.ledger)
-            result = auditor.audit(load(args.baseline), ledger, load(args.dataset), ledger['tiers'][str(args.tier)])
+            allowed = schemas.validate('paper_spec', load(args.spec))['declared_config_changes'] if args.spec else []
+            result = auditor.audit(load(args.baseline), ledger, load(args.dataset), ledger['tiers'][str(args.tier)], allowed,
+                                   load(args.baseline_impl), load(args.impl))
         elif args.command == 'diagnose':
             if not args.output:
                 parser.error('diagnose requires --output')

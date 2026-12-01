@@ -64,6 +64,9 @@ def check_stage(index, stage):
             value = validate(item['contract'], load(path))
             if item['contract'] == 'audit_verdict' and not value['passed']:
                 raise ValueError('Audit gate rejected: ' + str(path))
+            if (index == 6 and item['contract'] == 'audit_verdict'
+                    and not value['full_signoff'] and not stage.get('allow_subset_report', False)):
+                raise ValueError('Subset audit cannot satisfy a full-signoff final gate')
     if index in (2, 6) and not any(item.get('contract') == 'audit_verdict' for item in evidence):
         raise ValueError('Gate1/final stage must include an independent audit verdict')
 
@@ -107,6 +110,7 @@ def run(config_path, state_path, approve_spec=False):
                 raise
             state['completed'].append(stage['name'])
             save(state_path, state)
-        state['status'] = 'completed'
+        final = config['stages'][-1]
+        state['status'] = 'completed_subset_report' if final.get('allow_subset_report', False) else 'completed'
         save(state_path, state)
         return state

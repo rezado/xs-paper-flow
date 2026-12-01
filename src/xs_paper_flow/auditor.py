@@ -7,8 +7,14 @@ import fnmatch
 import math
 from pathlib import Path
 import re
+import shlex
+import json
+import hashlib
+import subprocess
+import sys
 
-from .common import load, sha256
+from . import common
+from .common import PERF, check_population, load, sha256
 from .schemas import validate
 
 
@@ -30,7 +36,8 @@ def ini_diff(before, after, allowed):
 def independent_counts(path):
     # Deliberately independent of runner.parse_stats.
     text = Path(path).read_text()
-    if 'End Simulation Statistics' not in text:
+    if (not text.count('Begin Simulation Statistics')
+            or text.count('Begin Simulation Statistics') != text.count('End Simulation Statistics')):
         raise ValueError('Truncated stats')
     last = text.rsplit('Begin Simulation Statistics', 1)[1].split('End Simulation Statistics', 1)[0]
     values = {}
@@ -41,7 +48,36 @@ def independent_counts(path):
     return values
 
 
-def audit(baseline, candidate, dataset, expected_points=None):
+def verify_impl(impl, ledger):
+    if impl is None:
+        return False
+    validate('impl_manifest', impl)
+    if impl['identity'] != ledger['identity'] or impl['parameter_args'] != ledger['parameter_args']:
+        return False
+    if sha256(impl['source_patch']) != impl['source_patch_sha256']:
+        return False
+    git_sha = subprocess.check_output(['git', '-C', impl['worktree'], 'rev-parse', 'HEAD'], text=True).strip()
+    if git_sha != ledger['identity']['git_sha']:
+        return False
+    if subprocess.run(['git', '-C', impl['worktree'], 'diff', '--quiet'], capture_output=True).returncode:
+        return False
+    patch = subprocess.check_output(['git', '-C', impl['worktree'], 'diff', '--no-ext-diff',
+                                    ledger['identity']['source_base_git_sha'], 'HEAD'])
+    if hashlib.sha256(patch).hexdigest() != impl['source_patch_sha256']:
+        return False
+    adapter = dict(binary=impl['identity']['binary'], binary_sha256=impl['identity']['binary_sha256'],
+                   source_patch_sha256=impl['source_patch_sha256'])
+    command = [sys.executable, str(PERF / '01_audit/audit_identity.py'), 'identity',
+               '--manifest', '/dev/stdin', '--build', impl['build_receipt'],
+               '--source-patch', impl['source_patch']]
+    import os
+    result = subprocess.run(command, input=json.dumps(adapter), capture_output=True, text=True,
+                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
+    return result.returncode == 0 and json.loads(result.stdout)['passed'] is True
+
+
+def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=None,
+          baseline_impl=None, candidate_impl=None):
     errors, evidence, checks = [], [], {}
     for label, ledger in [('baseline', baseline), ('candidate', candidate)]:
         try:
@@ -53,9 +89,19 @@ def audit(baseline, candidate, dataset, expected_points=None):
     a, b = baseline['identity'], candidate['identity']
     checks['same_binary'] = a['binary_sha256'] == b['binary_sha256']
     checks['same_source_base'] = a['source_base_git_sha'] == b['source_base_git_sha']
+    checks['source_revision_valid'] = all(re.fullmatch(r'[0-9a-f]{40}', x[k]) is not None
+        for x in (a, b) for k in ('git_sha', 'source_base_git_sha'))
+    try:
+        checks['build_identity_proven'] = verify_impl(baseline_impl, baseline) and verify_impl(candidate_impl, candidate)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        checks['build_identity_proven'] = False
+        errors.append(str(exc))
     for name in ('ref_sha256', 'config_script_sha256', 'profile_sha256', 'restorer_sha256'):
         checks['same_' + name] = a[name] == b[name]
     checks['auto_accept_disabled'] = baseline['agent_auto_accept'] is False and candidate['agent_auto_accept'] is False
+    allowed = allowed_changes if allowed_changes is not None else []
+    checks['whitelist_bound_to_spec'] = (candidate['declared_config_changes'] == allowed
+        and all('.replacement_policy.' in pattern and not pattern.startswith('*') for pattern in allowed))
     population = {p['id'] for p in dataset['points']}
     checks['population_complete'] = (len(population) == 145 and set(baseline['population']) == population
                                      and set(candidate['population']) == population)
@@ -71,6 +117,7 @@ def audit(baseline, candidate, dataset, expected_points=None):
     checks['normal_terminal_and_difftest'] = True
     checks['ini_whitelist_only'] = True
     checks['checkpoint_identity'] = True
+    checks['launch_identity_and_seed'] = True
     for identity in (a, b):
         for file_key, hash_key in [('binary', 'binary_sha256'), ('ref', 'ref_sha256'),
                                     ('config_script', 'config_script_sha256')]:
@@ -81,26 +128,27 @@ def audit(baseline, candidate, dataset, expected_points=None):
             except (OSError, ValueError) as exc:
                 checks['artifact_integrity'] = False
                 errors.append(str(exc))
+    checkpoint_hashes = {}
     for name in sorted(wanted & rows[0].keys() & rows[1].keys()):
         left, right = rows[0][name], rows[1][name]
         if not left['checkpoint_sha256'] or left['checkpoint_sha256'] != right['checkpoint_sha256']:
             checks['checkpoint_identity'] = False
         try:
-            drift = ini_diff(left['ini'], right['ini'], candidate['declared_config_changes'])
+            drift = ini_diff(left['ini'], right['ini'], allowed)
             if drift:
                 checks['ini_whitelist_only'] = False
                 errors.append(name + ': undeclared INI drift ' + str(drift))
         except (OSError, ValueError, configparser.Error) as exc:
             checks['ini_whitelist_only'] = False
             errors.append(str(exc))
-        for row in (left, right):
+        for ledger, row in ((baseline, left), (candidate, right)):
             try:
                 for key in ('ini', 'stats', 'log'):
                     if sha256(row[key]) != row[key + '_sha256']:
                         raise ValueError('Hash mismatch: ' + row[key])
                     evidence.append(row[key])
                 ini = flatten_ini(row['ini'])
-                cpus = [key[:-5] for key, v in ini.items() if key.endswith('.type') and v in ('DerivO3CPU', 'RiscvO3CPU')]
+                cpus = [key[:-5] for key, v in ini.items() if key.endswith('.type') and v in ('BaseO3CPU', 'DerivO3CPU', 'RiscvO3CPU')]
                 if len(cpus) != 1:
                     raise ValueError('Single CPU configuration required')
                 cpu = cpus[0]
@@ -110,30 +158,64 @@ def audit(baseline, candidate, dataset, expected_points=None):
                 if ini.get(cpu + '.warmupInstCount') != '20000000' or ini.get(cpu + '.max_insts_any_thread') != '40000000':
                     checks['native_flags_and_window'] = False
                 counts = independent_counts(row['stats'])
-                if (counts.get(cpu + '.committedInsts') != row['instructions'] or row['instructions'] != 20000000
+                blocks = re.findall(r'Begin Simulation Statistics(.*?)End Simulation Statistics',
+                                    Path(row['stats']).read_text(), re.S)
+                matches = [re.search(r'^' + re.escape(cpu) + r'\.committedInsts\s+(\d+)', block, re.M) for block in blocks]
+                if any(m is None for m in matches):
+                    raise ValueError('Missing raw retired-instruction denominator')
+                retired = [int(m[1]) for m in matches]
+                if len(retired) != 2 or retired[0] < 20000000 or sum(retired) < 40000000 or retired[1] <= 0:
+                    checks['raw_denominators_match'] = False
+                if (counts.get(cpu + '.committedInsts') != row['instructions'] or row['instructions'] <= 0
                         or counts.get(cpu + '.numCycles') != row['cycles'] or row['cycles'] <= 0):
                     checks['raw_denominators_match'] = False
                 text = Path(row['log']).read_text(errors='replace')
-                if ('a thread reached the max instruction count' not in text
-                        or re.search(r'DIFFTEST MISMATCH|(?:DiffTest|difftest).*(?:failed|mismatch)|panic:|fatal:', text)
+                terminals = re.findall(r'^Exiting @ tick \d+ because (.+)$', text, re.M)
+                if (not terminals or terminals[-1] != 'a thread reached the max instruction count'
+                        or re.search(r'DIFFTEST MISMATCH|(?:DiffTest|difftest).*(?:failed|mismatch)|Assertion.*failed|panic:|fatal:', text)
                         or row['returncode'] != 0 or row['difftest_failures'] != 0):
                     checks['normal_terminal_and_difftest'] = False
+                folder = Path(row['log']).parent
+                launch = load(folder / 'launch.json')
+                command, job = launch['command'], launch['job']
+                identity = ledger['identity']
+                files = list((common.ARCHIVE / 'checkpoint' / name).glob('*_memory_.*'))
+                if len(files) != 1 or Path(job['checkpoint']).resolve() != files[0].resolve():
+                    checks['checkpoint_identity'] = False
+                else:
+                    key = str(files[0])
+                    if key not in checkpoint_hashes:
+                        checkpoint_hashes[key] = sha256(files[0])
+                    if checkpoint_hashes[key] != row['checkpoint_sha256']:
+                        checks['checkpoint_identity'] = False
+                driver = Path(command[2])
+                expected_driver = ('import runpy,sys\nfrom _m5 import core\ncore.seedRandom(1)\n'
+                    + f'sys.path.insert(0, {str(Path(identity["config_script"]).parent.parent)!r})\n'
+                    + f'runpy.run_path({identity["config_script"]!r}, run_name="__m5_main__")\n')
+                if (job['identity'] != identity or job['id'] != name
+                        or job['parameter_args'] != ledger['parameter_args']
+                        or command[0] != identity['binary'] or driver.read_text() != expected_driver
+                        or '--difftest-ref-so=' + identity['ref'] not in command
+                        or '--generic-rv-cpt=' + job['checkpoint'] not in command
+                        or '--gcpt-restorer=' + str(common.ARCHIVE / 'gcpt/gcpt.bin') not in command
+                        or ini.get(cpu + '.difftest_ref_so') != identity['ref']
+                        or launch['checkpoint_sha256'] != row['checkpoint_sha256']):
+                    checks['launch_identity_and_seed'] = False
+                logged = [shlex.split(line.removeprefix('command line: ')) for line in text.splitlines()
+                          if line.startswith('command line: ')]
+                if logged != [command]:
+                    checks['launch_identity_and_seed'] = False
+                evidence.extend([str(folder / 'launch.json'), str(driver)])
             except (OSError, ValueError, KeyError) as exc:
                 checks['artifact_integrity'] = False
                 errors.append(name + ': ' + str(exc))
-    # Verify full-profile weights; missing inputs never disappear from denominator.
-    workloads = {}
-    for p in dataset['points']:
-        workloads.setdefault(p['workload'], []).append(p)
-    checks['weight_conservation'] = len(workloads) == 55
-    benchmarks = {}
-    for points in workloads.values():
-        total = math.fsum(p['weight'] for p in points)
-        if total <= 0 or any(not math.isfinite(p['weight']) or p['weight'] <= 0 for p in points):
-            checks['weight_conservation'] = False
-        benchmarks.setdefault(points[0]['benchmark'], []).extend(
-            (p['instructions'], p['weight'] / total) for p in points)
-    checks['weight_conservation'] &= len(benchmarks) == 29
+    try:
+        checks['weight_conservation'] = check_population(dataset, a['profile_sha256'])
+        checks['restorer_identity_proven'] = (sha256(common.ARCHIVE / 'gcpt/gcpt.bin') == a['restorer_sha256'])
+    except (OSError, ValueError) as exc:
+        checks['weight_conservation'] = False
+        checks['restorer_identity_proven'] = False
+        errors.append(str(exc))
     errors.extend(key for key, value in checks.items() if not value and key not in errors)
     passed = all(checks.values())
     return validate('audit_verdict', dict(schema_version=1, paper_id=candidate['paper_id'],

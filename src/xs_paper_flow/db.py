@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from contextlib import closing, contextmanager
+from collections import defaultdict
+import math
 import json
 from pathlib import Path
 import sqlite3
 
-from .common import DB_TOOLS, ROOT, SOURCE_DB, digest, readonly_python, save, sha256
+from .common import DB_TOOLS, ROOT, SOURCE_DB, check_population, digest, readonly_python, save, sha256
 from .schemas import validate
 
 MIGRATION = '''
@@ -90,16 +92,20 @@ def insert(conn, table, row, update=False):
                  [row[k] for k in columns])
 
 
-def ingest(database, ledger, dataset, source_uri):
+def ingest(database, ledger, dataset, source_uri, audit_verdict=None):
     """Use the original 18-table schema; only actual successful ROI data are stored.
 
     A run is immutable at a given measured point. Resuming only adds new points.
     Subset suite numbers are explicitly marked estimates.
     """
     validate('eval_ledger', ledger)
+    check_population(dataset, ledger['identity']['profile_sha256'])
+    if set(ledger['population']) != {p['id'] for p in dataset['points']}:
+        raise ValueError('Ingestion requires the canonical 145-point population')
     lookup = {p['id']: p for p in dataset['points']}
     timestamp, run_id = now(), ledger['run_id']
     identity = ledger['identity']
+    measured = {p['id']: p for p in ledger['points'] if p['status'] == 'success'}
     sid = 'paperflow-' + identity['profile_sha256'][:24]
     with connect(database) as conn:
         insert(conn, 'commits', dict(commit_sha=identity['git_sha'], short_sha=identity['git_sha'][:10],
@@ -114,27 +120,43 @@ def ingest(database, ledger, dataset, source_uri):
             slice_ids[name] = slice_id
             insert(conn, 'slices', dict(slice_id=slice_id, benchmark=p['benchmark'],
                  workload=p['workload'], slice_name=name, checkpoint=int(name.rsplit('/', 1)[1]),
-                 checkpoint_identity=identity['profile_sha256'], restore_mode='original-gcpt',
+                 checkpoint_identity=measured.get(name, {}).get('checkpoint_sha256'), restore_mode='original-gcpt',
                  warmup_definition='native:20000000', roi_definition='native:20000000'))
+            if name in measured:
+                conn.execute('UPDATE slices SET checkpoint_identity=? WHERE slice_id=? AND checkpoint_identity IS NULL',
+                             (measured[name]['checkpoint_sha256'], slice_id))
             insert(conn, 'slice_set_members', dict(slice_set_id=sid, slice_id=slice_id,
                  weight=p['weight'], weight_kind='simpoint', ordinal=ordinal))
         successes = [p for p in ledger['points'] if p['status'] == 'success']
         complete = len(successes) == len(ledger['population'])
+        verified = False
+        if audit_verdict is not None:
+            validate('audit_verdict', audit_verdict)
+            verified = (audit_verdict['candidate_run_id'] == run_id
+                and audit_verdict['paper_id'] == ledger['paper_id']
+                and audit_verdict['passed'] and audit_verdict['full_signoff']
+                and all(audit_verdict['checks'].values()) and not audit_verdict['errors'])
         previous = conn.execute('SELECT experiment_json FROM runs WHERE run_id=?', (run_id,)).fetchone()
-        if previous and json.loads(previous[0])['identity'] != identity:
-            raise ValueError('Refusing to change an ingested run identity')
+        if previous:
+            prior_ledger = json.loads(previous[0])
+            if prior_ledger['identity'] != identity:
+                raise ValueError('Refusing to change an ingested run identity')
+            current = {p['id']: p for p in ledger['points']}
+            for p in prior_ledger['points']:
+                if p['status'] == 'success' and current.get(p['id']) != p:
+                    raise ValueError('Cannot remove or alter an ingested measured point or its counters')
         insert(conn, 'runs', dict(run_id=run_id, commit_sha=identity['git_sha'],
              branch_label=ledger['variant'], config='kmhv3-native-full', started_at=None,
              completed_at=timestamp if complete else None, score_generated_at=timestamp,
              snapshot_at=timestamp, imported_at=timestamp, source_uri=source_uri,
-             status='success' if complete else 'partial', parser_version='paperflow-v1',
+             status='published' if complete and verified else 'complete_unverified' if complete else 'partial', parser_version='paperflow-v1',
              score_formula_version='bm-runtime-geomean-v1',
              comparison_key=digest({k: identity[k] for k in identity if k != 'git_sha'}),
              slice_set_id=sid, snapshot_identity=digest(identity),
              experiment_json=json.dumps(ledger, ensure_ascii=False), platform='xiangshan-gem5'), update=True)
         for p in successes:
             n, cycles = p['instructions'], p['cycles']
-            row = dict(run_id=run_id, slice_id=slice_ids[p['id']], status='success', seed=1,
+            row = dict(run_id=run_id, slice_id=slice_ids[p['id']], status='valid', seed=1,
                  window_id='native-roi-20M', instructions=n, cycles=cycles,
                  ipc_reported=n / cycles, ipc_computed=n / cycles, cpi=cycles / n,
                  source_out_uri=p['log'], source_err_uri=p['log'], error_code=None)
@@ -168,8 +190,37 @@ def ingest(database, ledger, dataset, source_uri):
                  metric_id='paperflow.' + metric, formula_version='bm-runtime-geomean-v1',
                  value=value, numerator=None, denominator=None, coverage_weight=None,
                  valid_member_count=len(successes), total_member_count=len(ledger['population']),
-                 status='success' if complete else 'subset_estimate', source_uri=source_uri), update=True)
-    return dict(run_id=run_id, measured_points=len(successes), full=complete)
+                 status='valid' if complete and verified else 'unverified' if complete else 'subset_estimate', source_uri=source_uri), update=True)
+        workloads = defaultdict(list)
+        for p in dataset['points']:
+            workloads[p['workload']].append(p)
+        workload_values, bm_lengths = {}, defaultdict(float)
+        for wl, points in workloads.items():
+            total = math.fsum(p['weight'] for p in points)
+            covered = [p for p in points if p['id'] in measured]
+            numerator = math.fsum(p['weight'] * measured[p['id']]['cycles'] / measured[p['id']]['instructions'] for p in covered)
+            value = numerator / total if len(covered) == len(points) else None
+            workload_values[wl] = value
+            bm_lengths[points[0]['benchmark']] += points[0]['instructions']
+            for metric in ('weighted_cpi', 'equivalent_ipc'):
+                insert(conn, 'aggregate_results', dict(run_id=run_id, level='workload', object_id=wl,
+                    metric_id=metric, formula_version='paperflow-weighted-cpi/v1',
+                    value=(value if metric == 'weighted_cpi' else 1 / value) if value else None,
+                    numerator=numerator, denominator=total,
+                    coverage_weight=math.fsum(p['weight'] for p in covered) / total,
+                    valid_member_count=len(covered), total_member_count=len(points),
+                    status='valid' if value is not None else 'partial', source_uri=source_uri), update=True)
+        for bm, length in bm_lengths.items():
+            members = [wl for wl, points in workloads.items() if points[0]['benchmark'] == bm]
+            ready = all(workload_values[wl] is not None for wl in members)
+            value = math.fsum(workloads[wl][0]['instructions'] / length * workload_values[wl] for wl in members) if ready else None
+            insert(conn, 'aggregate_results', dict(run_id=run_id, level='benchmark', object_id=bm,
+                metric_id='weighted_cpi', formula_version='paperflow-benchmark-runtime/v1', value=value,
+                numerator=value, denominator=1., coverage_weight=None,
+                valid_member_count=sum(workload_values[wl] is not None for wl in members),
+                total_member_count=len(members), status='valid' if ready else 'partial', source_uri=source_uri), update=True)
+    return dict(run_id=run_id, measured_points=len(successes), full=complete and verified,
+                measured_complete=complete)
 
 
 def record_paper(database, experiment, claims):
@@ -179,7 +230,9 @@ def record_paper(database, experiment, claims):
             insert(conn, 'paper_claim_audits', dict(paper_id=experiment['paper_id'], **claim), update=True)
 
 
-def analyze_code(database, git_repo, base, target):
-    return readonly_python(DB_TOOLS / 'tools/analyze_code_changes.py',
-                           ['range', '--db', database, '--git-repo', git_repo,
-                            '--repo-key', 'xiangshan-gem5', '--base', base, '--target', target, '--no-ai'])
+def analyze_code(database, git_repo, base, target, use_ai=True):
+    if Path(database).resolve() == SOURCE_DB.resolve():
+        raise ValueError('Protected source database is read-only')
+    args = ['range', '--db', database, '--git-repo', git_repo,
+            '--repo-key', 'xiangshan-gem5', '--base', base, '--target', target]
+    return readonly_python(DB_TOOLS / 'tools/analyze_code_changes.py', args + ([] if use_ai else ['--no-ai']))

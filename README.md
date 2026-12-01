@@ -52,4 +52,15 @@ profile 与 restorer 身份、INI 白名单、真实分母和终态。新的 bin
 启动前必须将本工程和专用 GEM5 源码/二进制显式同步到相同远端路径，结束后
 回收原始回执。运行日志、大构建与中间文件放在 `~/.tmp/xs-paper-flow-mvp-20261201/`。
 
+调度器用短 SSH 连接启动后台 worker，随后按远端进程和回执恢复，避免连接复用的
+会话数限制。启动预留 ID 在重新连接时保持不变；远端锁和 launch 文件共同阻止
+重复 GEM5 启动。收到的原始证据在控制侧重新校验；解析器修正会保留旧判定与
+哈希，不重跑模拟。原生 O3 的统计重置和结束发生在整组退休边界，两个统计块的
+实际退休数可能略偏离参数目标；CPI 始终使用原始实际退休数。
+
+审计必须提供 `--baseline-impl` 与 `--impl`，ON 变体还需 `--spec` 绑定允许的
+替换策略 INI 字段。审计同时检查 xs-perf 构建身份、真实 checkpoint/REF/restorer、
+启动命令、seed 驱动、最终终态、完整统计块和规范 profile。数据库仅将具有独立
+全量审计的完整 run 标为 `published`；`ingest --audit ...` 提交该证据。
+
 正式实验状态和限制见 `docs/mvp_hawkeye_report.md`，持久计划见 `task_plan.md`。

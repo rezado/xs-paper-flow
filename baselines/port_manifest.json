@@ -1,0 +1,24 @@
+{
+  "status": "building_not_frozen",
+  "worktree": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-baseline",
+  "branch": "paperflow/baseline-xsdev-opt",
+  "base_git_sha": "b54e9fed56de4df35523d1fa8d116aff44a32668",
+  "head": "aeb5bb848d884b6fad6e978fd9a7ad2d4cda8c44",
+  "skipped_upstream_equivalent": [
+    "0a0511f0d9251686c7ea0e67cdad7e0c8eb2acd0"
+  ],
+  "manual_conflicts": [],
+  "agent_auto_accept": false,
+  "ported_commits": [
+    "9189044d66df7e529a6d1322ec17ebbf4c29c634 perf(bpu): Compact folded history snapshots",
+    "0578ffee1aefe8cb01ad9d5a6be8a7f6e2b6ee9a perf(cpu-o3): Store register cache recency inline",
+    "8dc95aca87b81b4f5ce59f0e1ae57b423c429b7c perf(cpu-o3): Stop ordered commit scans at watermark",
+    "025c0a3f2e5aae56b3a99f014ef53b2a9ffdd234 perf(mem): Compact snoop masks for up to 64 ports",
+    "4617b55c85e1ef6c64f5b549e91b8d9f7a093c24 perf(mem-cache): Allocate block locks on demand",
+    "dcd2ccc80cea6fefc1ca5db6ae20f62943c8bad4 perf(mem-cache): Coallocate replacement policy entries",
+    "7abc16bc89f03e296ed6b8192617c14bfcc8f999 fix(cpu-o3): Release discarded fetch response packets",
+    "ace7a8a91ed68971f9239d463e1baa82fee1933c perf(arch-riscv): Halve aligned decode cache page entries",
+    "22220acb502959fcdb8d79b048fe1f777cd583fb perf(mem-cache): Fit CacheBlk in 128 bytes",
+    "aeb5bb848d884b6fad6e978fd9a7ad2d4cda8c44 perf(stats): Share immutable vector label strings"
+  ]
+}

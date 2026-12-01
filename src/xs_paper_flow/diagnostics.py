@@ -72,6 +72,12 @@ def score(dataset, baseline, candidate):
              speedup=1 / ratio - 1,
              weighted_delta_cpi=full_q[name] * (target['cycles'] / target['instructions'] - before['cycles'] / before['instructions'])))
     ratios = {bm: after[bm] / mass[bm] for bm in mass}
+    for row in contributions:
+        bm = row['benchmark']
+        ratio = ratios[bm]
+        factor = math.log(ratio) / (ratio - 1) if abs(ratio - 1) > 1e-12 else 1.
+        row['spec_log_contribution'] = (-row['weighted_delta_cpi'] /
+            (full_runtime[bm] * mass[bm]) * factor / len(totals))
     suites = {p['benchmark']: p['suite'] for p in lookup.values()}
     result = {}
     for name, group in [('delta_spec06', list(suites)),
@@ -146,7 +152,7 @@ def diagnose(spec, dataset, baseline, candidate, output):
     receipt_path = output / 'compare_receipt.json'
     tool('compare', ['full', output / 'compare_config.json', '--output', output / 'weighted'], receipt_path)
     receipts.append(str(receipt_path))
-    selected = sorted(contributions, key=lambda p: p['weighted_delta_cpi'], reverse=True)[:2]
+    selected = sorted(contributions, key=lambda p: p['spec_log_contribution'])[:2]
     for row in selected:
         folder = output / row['id'].replace('/', '-')
         folder.mkdir(parents=True, exist_ok=True)

@@ -13,3 +13,5 @@ Build independent Python flow, preserve all reference checkouts/database, freeze
 ## Errors and blockers
 - M1 first unit run: two NFS cleanup errors from unclosed SQLite connections; fixed with explicit contextmanager closure; all 30 tests passed on rerun.
 - quota binary unavailable; using filesystem available capacity.
+
+M2 execution notes: worktree initialization had not finished before first cherry attempt; no source changes applied, quit only task-owned empty sequencer and reran after completion. ThinLTO cherry is empty because already upstream; skipped with source verification. warmup_fingerprint is not a Git checkout; protected snapshot records that fact.

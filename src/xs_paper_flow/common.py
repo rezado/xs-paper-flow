@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -17,6 +18,8 @@ DB_TOOLS = WORK / 'XiangShan-Dashboard-wt-diff-db/internal/data_import'
 FAST_EVAL = WORK / 'warmup_fingerprint/src'
 ARCHIVE = Path('/nfs/home/share/checkpoints_profiles/spec06_gcc16_rva23_novec_260820')
 SOURCE_DB = Path.home() / '.tmp/agent-memory-20261127/performance.sqlite'
+INT_BENCHMARKS = {'perlbench', 'bzip2', 'gcc', 'mcf', 'gobmk', 'hmmer', 'sjeng',
+                  'libquantum', 'h264ref', 'omnetpp', 'astar', 'xalancbmk'}
 
 
 def load(path):
@@ -41,7 +44,7 @@ def digest(data):
 
 
 def readonly_python(script, args):
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', TMPDIR=str(RUNTIME))
     result = subprocess.run([sys.executable, str(script), *map(str, args)],
                             env=env, capture_output=True, text=True)
     if result.returncode:
@@ -54,3 +57,38 @@ def fast_eval_imports():
         sys.path.insert(0, str(FAST_EVAL))
     # Imports from the protected reference must never write bytecode there.
     sys.dont_write_bytecode = True
+
+
+def check_population(dataset, profile_sha256):
+    profile_path = ARCHIVE / 'json/checkpoints_cov0.3.json'
+    if sha256(profile_path) != profile_sha256:
+        raise ValueError('Canonical cov0.3 profile identity mismatch')
+    profile = load(profile_path)
+    expected = {wl + '/' + pt: (wl, float(weight), float(data['insts']))
+                for wl, data in profile.items() for pt, weight in data['points'].items()}
+    points = dataset['points']
+    if len(points) != 145 or len(expected) != 145 or len({p['id'] for p in points}) != 145:
+        raise ValueError('Require exactly 145 unique canonical points')
+    if set(expected) != {p['id'] for p in points}:
+        raise ValueError('Dataset differs from canonical profile population')
+    sums, lengths, benchmark_mass = {}, {}, {}
+    for p in points:
+        wl, weight, instructions = expected[p['id']]
+        if (p['workload'] != wl or p['benchmark'] != wl.split('_')[0]
+                or p['suite'] != ('int' if p['benchmark'] in INT_BENCHMARKS else 'fp')
+                or p['weight'] != weight or p['instructions'] != instructions
+                or not math.isfinite(instructions) or instructions <= 0
+                or not math.isfinite(weight) or weight <= 0):
+            raise ValueError('Dataset mapping, length or weight differs: ' + p['id'])
+        sums[wl] = sums.get(wl, 0.) + weight
+        lengths[wl] = instructions
+    for wl, length in lengths.items():
+        bm = wl.split('_')[0]
+        benchmark_mass[bm] = benchmark_mass.get(bm, 0.) + length
+    mass = {}
+    for p in points:
+        bm, wl = p['benchmark'], p['workload']
+        mass[bm] = mass.get(bm, 0.) + p['weight'] / sums[wl] * lengths[wl] / benchmark_mass[bm]
+    if len(lengths) != 55 or len(mass) != 29 or any(not math.isclose(v, 1., abs_tol=1e-12) for v in mass.values()):
+        raise ValueError('Profile normalization does not conserve benchmark mass')
+    return True

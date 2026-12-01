@@ -1,0 +1,28 @@
+{
+  "title": "Hawkeye weighted measured comparison",
+  "context": "Subset estimate; conditional observed weights, never full signoff",
+  "baseline": {
+    "path": "baseline.csv",
+    "label": "hawkeye-off",
+    "columns": {
+      "benchmark": "benchmark",
+      "workload": "workload",
+      "point": "point",
+      "weight": "weight",
+      "cycles": "cycles",
+      "instructions": "instructions"
+    }
+  },
+  "candidate": {
+    "path": "candidate.csv",
+    "label": "hawkeye-v2-l2",
+    "columns": {
+      "benchmark": "benchmark",
+      "workload": "workload",
+      "point": "point",
+      "weight": "weight",
+      "cycles": "cycles",
+      "instructions": "instructions"
+    }
+  }
+}

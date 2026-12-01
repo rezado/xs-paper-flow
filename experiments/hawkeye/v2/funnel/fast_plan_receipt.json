@@ -1,0 +1,29 @@
+{
+  "command": [
+    "/usr/bin/python3",
+    "-m",
+    "warmup_fp.ai_fast_eval",
+    "plan-tier0",
+    "--dataset",
+    "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v2/funnel/dataset.json",
+    "--module",
+    "memory",
+    "--mode",
+    "screening",
+    "--strategy",
+    "bm_stratified_weight",
+    "--first-wave",
+    "29",
+    "--screening-policy",
+    "score_neg_0.2pp",
+    "--seed",
+    "1",
+    "--slots",
+    "64",
+    "--output",
+    "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v2/funnel/fast_plan.json"
+  ],
+  "returncode": 0,
+  "stdout": "{\n  \"output\": \"/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v2/funnel/fast_plan.json\",\n  \"mode\": \"screening\",\n  \"guarantee_type\": \"empirical_cross_type_split_conformal_not_always_valid\",\n  \"first_wave\": [\n    \"omnetpp/18492\",\n    \"lbm/6382\",\n    \"cactusADM/163\",\n    \"bwaves/13153\",\n    \"wrf/9169\",\n    \"mcf/6753\",\n    \"dealII/46309\",\n    \"gromacs/105\",\n    \"leslie3d/18494\",\n    \"GemsFDTD/43464\",\n    \"calculix/5756\",\n    \"milc/5841\",\n    \"zeusmp/47363\",\n    \"libquantum/69175\",\n    \"astar_rivers/8610\",\n    \"sjeng/94536\",\n    \"sphinx3/157921\",\n    \"hmmer_retro/59969\",\n    \"soplex_ref/5312\",\n    \"tonto/22517\",\n    \"perlbench_checkspam/5886\",\n    \"povray/7650\",\n    \"xalancbmk/4478\",\n    \"namd/50633\",\n    \"h264ref_sss/19498\",\n    \"gamess_triazolium/85938\",\n    \"bzip2_html/4897\",\n    \"gobmk_nngs/28380\",\n    \"gcc_s04/3001\"\n  ],\n  \"budget\": 29\n}\n",
+  "stderr": ""
+}

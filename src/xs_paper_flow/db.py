@@ -83,6 +83,13 @@ def prior(database, query, limit=10):
         result['papers'] = [dict(row) for row in conn.execute(
             'SELECT * FROM paper_experiments WHERE title LIKE ? OR paper_id LIKE ? LIMIT ?',
             (f'%{query}%', f'%{query}%', limit))]
+        result['transitions'] = [dict(row) for row in conn.execute(
+            'SELECT t.*,c.title FROM run_transitions t JOIN code_changes c USING(change_id) '
+            'WHERE c.title LIKE ? OR c.feature_key LIKE ? ORDER BY t.created_at DESC LIMIT ?',
+            (f'%{query}%', f'%{query}%', limit))]
+        for transition in result['transitions']:
+            for key in ('top_pos_workloads_json', 'top_neg_workloads_json', 'key_counter_deltas_json'):
+                transition[key.removesuffix('_json')] = json.loads(transition.pop(key))
     return result
 
 
@@ -191,7 +198,8 @@ def ingest(database, ledger, dataset, source_uri, audit_verdict=None):
                     path, _, stat = raw_name.rpartition('.')
                     insert(conn, 'metric_definitions', dict(metric_id=metric, semantic_version=version,
                          display_name=raw_name, category='hawkeye' if ini.get(path + '.type') == 'HawkeyeRP' else 'gem5',
-                         kind='counter', unit='count', direction='context-dependent',
+                         kind='gauge' if stat == 'pselValue' else 'counter',
+                         unit='selector_value' if stat == 'pselValue' else 'count', direction='context-dependent',
                          source_match_json=json.dumps(dict(path=path, name=stat, expected_matches=1)),
                          aggregation_rule='raw'))
                 insert(conn, 'counter_values', dict(run_id=run_id, slice_id=row['slice_id'],
@@ -246,6 +254,17 @@ def record_paper(database, experiment, claims):
         insert(conn, 'paper_experiments', experiment, update=True)
         for claim in claims:
             insert(conn, 'paper_claim_audits', dict(paper_id=experiment['paper_id'], **claim), update=True)
+
+
+def counter_deltas(database, base_run, target_run):
+    """Reuse the unified database's paired-counter units and JSON shape."""
+    sys.dont_write_bytecode = True
+    if str(DB_TOOLS) not in sys.path:
+        sys.path.insert(0, str(DB_TOOLS))
+    from commit_ipc_trend.store import Store
+    from commit_ipc_trend.transitions import _counter_deltas
+    with Store(database, read_only=True) as store:
+        return _counter_deltas(store, base_run, target_run)
 
 
 def analyze_code(database, git_repo, base, target, use_ai=True, force=False):

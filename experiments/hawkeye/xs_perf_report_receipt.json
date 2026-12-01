@@ -1,0 +1,14 @@
+{
+  "command": [
+    "/usr/bin/python3",
+    "/nfs/home/wujiabin/work/xs-perf/05_reporting/build_insight_report.py",
+    "--spec",
+    "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/xs_perf_report_spec.json",
+    "--output",
+    "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/xs-perf-insight-report-1796151935947454523"
+  ],
+  "script_sha256": "a1675af29a81c4c31e50867345ede7dddbb3dfd758bfe5b4afd010cc929fe612",
+  "returncode": 0,
+  "stdout": "",
+  "stderr": ""
+}

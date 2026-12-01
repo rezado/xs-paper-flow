@@ -1,0 +1,13 @@
+{
+  "command": [
+    "/usr/bin/python3",
+    "/nfs/home/wujiabin/work/xs-perf/03_hotspots/profile_report.py",
+    "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/runs/paperflow-hawkeye-v1-6ee925d1ec46a698/gobmk_nngs/28380/m5out",
+    "--output",
+    "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v1/diagnostics/gobmk_nngs-28380/candidate"
+  ],
+  "script_sha256": "010d18d04c13c80fe7f72f1def8053a43989ea5325690412a1c49bf5a7b5d799",
+  "returncode": 0,
+  "stdout": "Validated 1 run(s); saved /nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v1/diagnostics/gobmk_nngs-28380/candidate/system.cpu/dip\nProfile report: /nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v1/diagnostics/gobmk_nngs-28380/candidate/report.md\n",
+  "stderr": ""
+}

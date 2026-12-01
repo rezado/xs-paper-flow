@@ -31,7 +31,8 @@ for p in Path('/proc').glob('[0-9]*'):
  try:
   if Path(p/'stat').read_text().split()[2]=='Z': continue
   command=(p/'cmdline').read_bytes().decode(errors='replace')
-  if 'xs_paper_flow.runner' in command and 'worker' in command and 'xs-paper-flow-mvp-20261201' in command: workers.append(int(p.name))
+  argv=command.split(chr(0))
+  if 'xs_paper_flow.runner' in argv and 'worker' in argv and 'xs-paper-flow-mvp-20261201' in command: workers.append(int(p.name))
   exe=Path(p/'exe').resolve().name
   if not exe.startswith('gem5.'): continue
   jobs.append(int(p.name))

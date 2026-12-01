@@ -163,7 +163,9 @@ def diagnose():
 
 def adapt():
     proposal = load(EXPERIMENT / 'adaptation_proposal.json')
-    if proposal['agent_auto_accept'] is not False or proposal['next_target'] not in ('l2', 'l3'):
+    if (proposal['agent_auto_accept'] is not False or proposal['status'] != 'completed'
+            or proposal['next_target'] not in ('l2', 'l3') or not proposal['hypothesis']
+            or not proposal['refutation'] or not proposal['evidence']):
         raise ValueError('Invalid evidence-based adaptation proposal')
     _, _, control_impl_path = paths('v1')
     impl = deepcopy(load(control_impl_path))

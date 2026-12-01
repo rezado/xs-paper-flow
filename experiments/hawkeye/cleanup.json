@@ -1,0 +1,22 @@
+{
+  "applied": true,
+  "created_at": "2026-12-01T18:47:05.642874+00:00",
+  "records": [
+    {
+      "build_root": "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/build/baseline",
+      "object_files": 2712,
+      "logical_object_bytes": 722072052,
+      "allocated_tree_bytes_before": 1096179712,
+      "allocated_tree_bytes_after": 228646912
+    },
+    {
+      "build_root": "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/build/hawkeye-v1",
+      "object_files": 2316,
+      "logical_object_bytes": 711837348,
+      "allocated_tree_bytes_before": 1050902528,
+      "allocated_tree_bytes_after": 220069888
+    }
+  ],
+  "retained": "gem5.fast, GTest executables, libraries, source patches, receipts, raw measurement evidence",
+  "agent_auto_accept": false
+}

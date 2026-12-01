@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "paper_id": "hawkeye-isca2016",
+  "baseline_run_id": "paperflow-hawkeye-off-dd40f88746da09ac",
+  "candidate_run_id": "paperflow-hawkeye-v2-l2-fd597ba03b144e09",
+  "passed": true,
+  "full_signoff": false,
+  "checks": {
+    "all_variant_raw_audits": true,
+    "database_integrity": true,
+    "source_db_unchanged": true,
+    "compute_task_processes_closed": true,
+    "review_inputs_unchanged": true,
+    "independent_role": true,
+    "auto_accept_disabled": true
+  },
+  "evidence": [
+    "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/mvp_summary.json",
+    "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/independent_review.json",
+    "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/audit_input_snapshot.json"
+  ],
+  "errors": [],
+  "agent_auto_accept": false
+}

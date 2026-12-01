@@ -6,6 +6,8 @@ import math
 from pathlib import Path
 import sqlite3
 import shlex
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -173,6 +175,12 @@ class ContractTests(Fixture):
 
 
 class RunnerTests(Fixture):
+    def test_health_probe_does_not_count_itself_as_a_worker(self):
+        process = subprocess.Popen([sys.executable, '-c', runner.PROBE], text=True, stdout=subprocess.PIPE)
+        output, _ = process.communicate(timeout=10)
+        self.assertEqual(process.returncode, 0)
+        self.assertNotIn(process.pid, json.loads(output)['task_worker_pids'])
+
     def test_nested_unique_tiers_and_input_coverage(self):
         tiers = runner.tier_plan(self.dataset)
         self.assertEqual([len(tiers[str(i)]) for i in (1, 2, 3)], [29, 55, 145])
@@ -478,6 +486,8 @@ class DatabaseTests(Fixture):
         db.ingest(destination, a, self.dataset, 'fixture')
         with db.connect(destination, True) as conn:
             categories = dict(conn.execute('SELECT metric_id,category FROM metric_definitions'))
+            self.assertEqual(conn.execute("SELECT kind FROM metric_definitions WHERE metric_id=?",
+                ('gem5.system.l2.replacement_policy.pselValue',)).fetchone()[0], 'gauge')
         self.assertEqual(categories['gem5.system.l2.replacement_policy.pselValue'], 'gem5')
         self.assertEqual(categories['gem5.system.l3.replacement_policy.optgenHits'], 'hawkeye')
 

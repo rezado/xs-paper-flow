@@ -1,0 +1,21 @@
+{
+  "passed": true,
+  "counters": {
+    "sampledAccesses": 828743.0,
+    "optgenHits": 666553.0,
+    "optgenMisses": 3295.0,
+    "predFriendly": 16134792.0,
+    "predAverse": 2269969.0,
+    "friendlyInsertions": 7023354.0,
+    "averseInsertions": 427604.0
+  },
+  "full_points": [
+    "mcf/6753",
+    "soplex_ref/5312",
+    "omnetpp/18492",
+    "hmmer_retro/59969",
+    "sjeng/94536"
+  ],
+  "same_binary": true,
+  "agent_auto_accept": false
+}

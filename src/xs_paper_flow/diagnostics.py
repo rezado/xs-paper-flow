@@ -196,7 +196,7 @@ def diagnose(spec, dataset, baseline, candidate, output):
             measured_weighted_delta_cpi=math.fsum(p['weighted_delta_cpi'] for p in rows) if rows else None))
     save(output / 'workload_contributions.json', dict(scope='full145' if full else 'subset_estimate',
         workloads=workloads, log_sum=math.fsum(p['spec_log_contribution'] for p in contributions),
-        formula='sum(point log allocations) = log1p(delta_spec06); unmeasured workload allocations stay null',
+        formula='When all29 benchmarks are observed, sum(point log allocations)=log1p(delta_spec06); otherwise the suite estimate is null. Unmeasured workload allocations stay null.',
         agent_auto_accept=False))
     result = dict(schema_version=1, paper_id=spec['paper_id'], baseline_run_id=baseline['run_id'],
          candidate_run_id=candidate['run_id'], scope='full145' if full else 'subset_estimate',

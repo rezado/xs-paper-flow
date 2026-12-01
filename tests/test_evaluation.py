@@ -1,9 +1,11 @@
 """Policy boundaries and exact contribution scope; no synthetic performance claims."""
 
 import unittest
+from unittest.mock import patch
 
 from xs_paper_flow.evaluation import decision
 from xs_paper_flow.runner import reserved_slots, task_slots
+from xs_paper_flow import mvp
 
 
 class FunnelPolicyTests(unittest.TestCase):
@@ -27,6 +29,14 @@ class FunnelPolicyTests(unittest.TestCase):
         sample = dict(gem5_pids=list(range(22)), task_pids=list(range(20)), task_worker_pids=list(range(22)))
         self.assertEqual(reserved_slots(sample), 24)
         self.assertEqual(task_slots([sample]), 22)
+
+    def test_adaptation_requires_a_falsifiable_evidence_based_proposal(self):
+        proposal = dict(status='completed', agent_auto_accept=False, next_target='l2',
+                        hypothesis=None, refutation='counterevidence', evidence=['measured source'])
+        with patch('xs_paper_flow.mvp.load', return_value=proposal), patch('xs_paper_flow.mvp.gate1') as gate:
+            with self.assertRaisesRegex(ValueError, 'evidence-based adaptation'):
+                mvp.adapt()
+            gate.assert_not_called()
 
 
 if __name__ == '__main__':

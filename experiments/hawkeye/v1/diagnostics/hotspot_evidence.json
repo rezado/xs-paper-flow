@@ -1,0 +1,190 @@
+{
+  "points": [
+    {
+      "id": "mcf/6753",
+      "spec_log_contribution": -0.005171364872477048,
+      "sides": {
+        "baseline": {
+          "stats": "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/runs/paperflow-hawkeye-off-dd40f88746da09ac/mcf/6753/m5out/stats.txt",
+          "stats_sha256": "e98e9b8bde878138f5a4abcfc926d41ad3dfa43b20fc14ac1e2612f0bb40511a",
+          "tea_samples": 28135243.0,
+          "dip_sampled_slots": 225081944.0,
+          "retired_instructions": 20000009,
+          "demand_mpki": {
+            "l2": 53.999975700010935,
+            "l3": 33.15133508189921
+          },
+          "tea_shares": {
+            "samplesByState::Computing": 0.11321597613356316,
+            "samplesByState::Stalled": 0.8109409966709724,
+            "samplesByState::Flushed": 0.07584302719546442,
+            "samplesByState::Drained": 0.0,
+            "samplesByEvent::DR_L1": 0.0,
+            "samplesByEvent::DR_TLB": 0.0,
+            "samplesByEvent::DR_SQ": 0.0,
+            "samplesByEvent::FL_MB": 0.07797913542427065,
+            "samplesByEvent::FL_EX": 0.0,
+            "samplesByEvent::FL_MO": 3.554261109456208e-07,
+            "samplesByEvent::ST_L1": 0.7158780534913778,
+            "samplesByEvent::ST_TLB": 0.5450809979401294,
+            "samplesByEvent::ST_LLC": 0.161708336822835
+          },
+          "dip_shares": {
+            "slotsByState::Base": 0.08885571914200278,
+            "slotsByState::Stall": 0.2492526277452091,
+            "slotsByState::FrontEnd": 0.038745982218813604,
+            "slotsByState::Misspeculation": 0.6231333420507511,
+            "slotsByCause::S_ROB": 8.885652773640519e-07,
+            "slotsByCause::S_ISB": 0.15982431713847292,
+            "slotsByCause::S_LDQ": 0.007089262566525549,
+            "slotsByCause::S_STQ": 0.0,
+            "slotsByCause::S_REN": 0.08234421504729851,
+            "slotsByCause::S_SER": 0.0,
+            "slotsByCause::F_BUB": 0.038745982218813604,
+            "slotsByCause::F_CTM": 0.0,
+            "slotsByCause::M_SWE": 0.0,
+            "slotsByCause::M_FL": 0.6231333420507511,
+            "slotsByCause::M_UNKNOWN": 0.0
+          }
+        },
+        "candidate": {
+          "stats": "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/runs/paperflow-hawkeye-v1-6ee925d1ec46a698/mcf/6753/m5out/stats.txt",
+          "stats_sha256": "1a0ee26bc49f94fb70a60c620c16b96e49920086c26b85f3485763f6a98fbbcb",
+          "tea_samples": 32687465.0,
+          "dip_sampled_slots": 261499720.0,
+          "retired_instructions": 19999991,
+          "demand_mpki": {
+            "l2": 56.39537537791892,
+            "l3": 70.61208177543679
+          },
+          "tea_shares": {
+            "samplesByState::Computing": 0.08877947555737345,
+            "samplesByState::Stalled": 0.8320931586465944,
+            "samplesByState::Flushed": 0.0791273657960322,
+            "samplesByState::Drained": 0.0,
+            "samplesByEvent::DR_L1": 0.0,
+            "samplesByEvent::DR_TLB": 0.0,
+            "samplesByEvent::DR_SQ": 0.0,
+            "samplesByEvent::FL_MB": 0.08090134810923698,
+            "samplesByEvent::FL_EX": 0.0,
+            "samplesByEvent::FL_MO": 8.260047085327663e-07,
+            "samplesByEvent::ST_L1": 0.7519275880057018,
+            "samplesByEvent::ST_TLB": 0.5921479960545009,
+            "samplesByEvent::ST_LLC": 0.5124137925251856
+          },
+          "dip_shares": {
+            "slotsByState::Base": 0.07648124823995987,
+            "slotsByState::Stall": 0.2947683270941934,
+            "slotsByState::FrontEnd": 0.0337704070964206,
+            "slotsByState::Misspeculation": 0.5949751303749006,
+            "slotsByCause::S_ROB": 0.0004634498270208473,
+            "slotsByCause::S_ISB": 0.12339272868055079,
+            "slotsByCause::S_LDQ": 0.09266772828666892,
+            "slotsByCause::S_STQ": 0.0,
+            "slotsByCause::S_REN": 0.07825708570548374,
+            "slotsByCause::S_SER": 0.0,
+            "slotsByCause::F_BUB": 0.0337704070964206,
+            "slotsByCause::F_CTM": 0.0,
+            "slotsByCause::M_SWE": 0.0,
+            "slotsByCause::M_FL": 0.5949751303749006,
+            "slotsByCause::M_UNKNOWN": 0.0
+          }
+        }
+      }
+    },
+    {
+      "id": "gobmk_nngs/28380",
+      "spec_log_contribution": -0.0033115239067304193,
+      "sides": {
+        "baseline": {
+          "stats": "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/runs/paperflow-hawkeye-off-dd40f88746da09ac/gobmk_nngs/28380/m5out/stats.txt",
+          "stats_sha256": "10b9f70b48685debb3e989884ee90d47a19ec70959422b9678fbdb6b1fa9ee1c",
+          "tea_samples": 9660812.0,
+          "dip_sampled_slots": 77286496.0,
+          "retired_instructions": 20000001,
+          "demand_mpki": {
+            "l2": 0.4372999781350011,
+            "l3": 1.8209999089500046
+          },
+          "tea_shares": {
+            "samplesByState::Computing": 0.26060335301007825,
+            "samplesByState::Stalled": 0.48740551001302995,
+            "samplesByState::Flushed": 0.24888446229985636,
+            "samplesByState::Drained": 0.0031066746770354293,
+            "samplesByEvent::DR_L1": 0.0016710293971189281,
+            "samplesByEvent::DR_TLB": 2.0170372789283033e-05,
+            "samplesByEvent::DR_SQ": 0.0,
+            "samplesByEvent::FL_MB": 0.2545011020483114,
+            "samplesByEvent::FL_EX": 0.0,
+            "samplesByEvent::FL_MO": 0.001357856875798846,
+            "samplesByEvent::ST_L1": 0.1059431481872056,
+            "samplesByEvent::ST_TLB": 0.08048497949811077,
+            "samplesByEvent::ST_LLC": 0.09710707793803978
+          },
+          "dip_shares": {
+            "slotsByState::Base": 0.25561605225316464,
+            "slotsByState::Stall": 0.0349870305932876,
+            "slotsByState::FrontEnd": 0.08004024402917684,
+            "slotsByState::Misspeculation": 0.6293554051150152,
+            "slotsByCause::S_ROB": 0.0005688962791119422,
+            "slotsByCause::S_ISB": 0.0076834379967232564,
+            "slotsByCause::S_LDQ": 7.749089828060001e-05,
+            "slotsByCause::S_STQ": 0.0010054926024851741,
+            "slotsByCause::S_REN": 0.025657612941852093,
+            "slotsByCause::S_SER": 0.0,
+            "slotsByCause::F_BUB": 0.07810104368038628,
+            "slotsByCause::F_CTM": 0.001939200348790557,
+            "slotsByCause::M_SWE": 0.0,
+            "slotsByCause::M_FL": 0.6293554051150152,
+            "slotsByCause::M_UNKNOWN": 0.0
+          }
+        },
+        "candidate": {
+          "stats": "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/runs/paperflow-hawkeye-v1-6ee925d1ec46a698/gobmk_nngs/28380/m5out/stats.txt",
+          "stats_sha256": "baf1724267e70308bd93dffa883ecb0c077009de95fe82c800208dc4ef7d6986",
+          "tea_samples": 10634590.0,
+          "dip_sampled_slots": 85076720.0,
+          "retired_instructions": 20000001,
+          "demand_mpki": {
+            "l2": 0.773599961320002,
+            "l3": 2.321149883942506
+          },
+          "tea_shares": {
+            "samplesByState::Computing": 0.23856519151184954,
+            "samplesByState::Stalled": 0.45297439769657316,
+            "samplesByState::Flushed": 0.2362064734042403,
+            "samplesByState::Drained": 0.07225393738733699,
+            "samplesByEvent::DR_L1": 0.017277292711722656,
+            "samplesByEvent::DR_TLB": 1.7633857643204487e-05,
+            "samplesByEvent::DR_SQ": 0.0,
+            "samplesByEvent::FL_MB": 0.2421482851382269,
+            "samplesByEvent::FL_EX": 0.0,
+            "samplesByEvent::FL_MO": 0.001300849398049196,
+            "samplesByEvent::ST_L1": 0.09883999203653561,
+            "samplesByEvent::ST_TLB": 0.07404381787735566,
+            "samplesByEvent::ST_LLC": 0.09103760604934123
+          },
+          "dip_shares": {
+            "slotsByState::Base": 0.2322113616980062,
+            "slotsByState::Stall": 0.029979905196157067,
+            "slotsByState::FrontEnd": 0.14971409335009625,
+            "slotsByState::Misspeculation": 0.5880934878542567,
+            "slotsByCause::S_ROB": 0.0003152918918359805,
+            "slotsByCause::S_ISB": 0.006947705553293545,
+            "slotsByCause::S_LDQ": 4.6217108511000425e-05,
+            "slotsByCause::S_STQ": 0.0008017116785884553,
+            "slotsByCause::S_REN": 0.021869543160573185,
+            "slotsByCause::S_SER": 0.0,
+            "slotsByCause::F_BUB": 0.13151752911959935,
+            "slotsByCause::F_CTM": 0.018196564230496898,
+            "slotsByCause::M_SWE": 0.0,
+            "slotsByCause::M_FL": 0.5880934878542567,
+            "slotsByCause::M_UNKNOWN": 0.0
+          }
+        }
+      }
+    }
+  ],
+  "scope": "Latest raw ROI statistics. TEA retirement sample shares and DIP dispatch-slot shares are separate; event/cause bits overlap.",
+  "agent_auto_accept": false
+}

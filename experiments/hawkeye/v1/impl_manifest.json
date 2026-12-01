@@ -32,7 +32,9 @@
     "system.l2_wrappers.slices3.inner_cache.replacement_policy.*"
   ],
   "hardware_bits": {
-    "complete_hardware_bits": null
+    "logical_state_budget_bits": 5875840,
+    "complete_hardware_bits": null,
+    "incremental_bits_vs_baseline": null
   },
   "tests": {
     "production_gtests": "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/build_attempts/hawkeye-v1-1796144795919127401/build.json"

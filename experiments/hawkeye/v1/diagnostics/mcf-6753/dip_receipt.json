@@ -1,0 +1,17 @@
+{
+  "command": [
+    "/usr/bin/python3",
+    "/nfs/home/wujiabin/work/xs-perf/03_hotspots/analyze_dip.py",
+    "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/runs/paperflow-hawkeye-off-dd40f88746da09ac/mcf/6753/m5out",
+    "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/runs/paperflow-hawkeye-v1-6ee925d1ec46a698/mcf/6753/m5out",
+    "--labels",
+    "baseline",
+    "candidate",
+    "-o",
+    "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v1/diagnostics/mcf-6753/dip"
+  ],
+  "script_sha256": "a7ae6b5bd70013db456ac4cbec75042a301bb2a9443b93aaf805c22224c135f8",
+  "returncode": 0,
+  "stdout": "Validated 2 run(s); saved /nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v1/diagnostics/mcf-6753/dip\n",
+  "stderr": ""
+}

@@ -10,6 +10,7 @@ import re
 import shlex
 import json
 import hashlib
+import difflib
 import subprocess
 import sys
 
@@ -59,7 +60,7 @@ def verify_impl(impl, ledger):
     git_sha = subprocess.check_output(['git', '-C', impl['worktree'], 'rev-parse', 'HEAD'], text=True).strip()
     if git_sha != ledger['identity']['git_sha']:
         return False
-    if subprocess.run(['git', '-C', impl['worktree'], 'diff', '--quiet'], capture_output=True).returncode:
+    if subprocess.run(['git', '-C', impl['worktree'], 'diff', '--quiet', 'HEAD'], capture_output=True).returncode:
         return False
     patch = subprocess.check_output(['git', '-C', impl['worktree'], 'diff', '--no-ext-diff',
                                     ledger['identity']['source_base_git_sha'], 'HEAD'])
@@ -74,6 +75,72 @@ def verify_impl(impl, ledger):
     result = subprocess.run(command, input=json.dumps(adapter), capture_output=True, text=True,
                             env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
     return result.returncode == 0 and json.loads(result.stdout)['passed'] is True
+
+
+def off_equivalence(frozen, fresh_off, points):
+    """Cross-build functional proof only; never compute a performance ratio."""
+    validate('eval_ledger', frozen)
+    validate('eval_ledger', fresh_off)
+    before = {p['id']: p for p in frozen['points'] if p['status'] == 'success'}
+    after = {p['id']: p for p in fresh_off['points'] if p['status'] == 'success'}
+    rows = []
+    for name in points:
+        if name not in before or name not in after:
+            rows.append(dict(id=name, passed=False, error='Missing successful OFF pair'))
+            continue
+        a, b = before[name], after[name]
+        folders = [Path(p['ini']).parent for p in (a, b)]
+        values = []
+        for p in (a, b):
+            values.append(''.join(line for line in Path(p['stats']).read_text().splitlines(keepends=True)
+                                  if not (line.split() and line.split()[0].startswith('host'))))
+        names = [{str(p.relative_to(folder)) for p in folder.rglob('*')
+                  if p.is_file() and 'profile' not in p.relative_to(folder).parts and p.name != 'stats.txt'}
+                 for folder in folders]
+        changed = []
+        for relative in sorted(names[0] & names[1]):
+            raw = [(folder / relative).read_bytes().replace(str(folder).encode(), b'<M5OUT>') for folder in folders]
+            if raw[0] != raw[1]:
+                changed.append(relative)
+        stats_match = values[0] == values[1]
+        row = dict(id=name, ini_zero_diff=not ini_diff(a['ini'], b['ini'], []),
+             nonhost_stats_byte_equal=stats_match, deterministic_file_sets_equal=names[0] == names[1],
+             deterministic_files=len(names[0]), changed_files=changed,
+             stats_diff=[] if stats_match else list(difflib.unified_diff(values[0].splitlines(), values[1].splitlines()))[:60])
+        row['passed'] = (row['ini_zero_diff'] and stats_match and names[0] == names[1] and not changed
+                         and a['checkpoint_sha256'] == b['checkpoint_sha256']
+                         and a['difftest_failures'] == b['difftest_failures'] == 0)
+        rows.append(row)
+    return dict(comparison_kind='OFF_functional_equivalence_only', baseline_run_id=frozen['run_id'],
+        candidate_run_id=fresh_off['run_id'], points=rows, passed=bool(rows) and all(p['passed'] for p in rows),
+        performance_delta=None, agent_auto_accept=False)
+
+
+def independently_weighted_scores(dataset, raw_cpis):
+    """Recompute the published arithmetic independently of diagnostics.score."""
+    coverage, lengths, bm_lengths = {}, {}, {}
+    for p in dataset['points']:
+        coverage[p['workload']] = coverage.get(p['workload'], 0.) + p['weight']
+        lengths[p['workload']] = p['instructions']
+    for wl, length in lengths.items():
+        bm = wl.split('_')[0]
+        bm_lengths[bm] = bm_lengths.get(bm, 0.) + length
+    before, after, suites = {}, {}, {}
+    for p in dataset['points']:
+        bm, wl, name = p['benchmark'], p['workload'], p['id']
+        suites[bm] = p['suite']
+        if name not in raw_cpis[0] or name not in raw_cpis[1]:
+            continue
+        weight = p['weight'] / coverage[wl] * lengths[wl] / bm_lengths[bm]
+        before[bm] = before.get(bm, 0.) + weight * raw_cpis[0][name]
+        after[bm] = after.get(bm, 0.) + weight * raw_cpis[1][name]
+    answer = {}
+    for key, members in [('delta_spec06', list(suites)),
+                         ('delta_specint', [b for b in suites if suites[b] == 'int']),
+                         ('delta_specfp', [b for b in suites if suites[b] == 'fp'])]:
+        answer[key] = (math.expm1(math.fsum(math.log(before[b] / after[b]) for b in members) / len(members))
+                       if set(members) <= before.keys() else None)
+    return answer
 
 
 def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=None,
@@ -114,6 +181,7 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
     checks['artifact_integrity'] = True
     checks['native_flags_and_window'] = True
     checks['raw_denominators_match'] = True
+    checks['raw_counters_match'] = True
     checks['normal_terminal_and_difftest'] = True
     checks['ini_whitelist_only'] = True
     checks['checkpoint_identity'] = True
@@ -129,6 +197,7 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
                 checks['artifact_integrity'] = False
                 errors.append(str(exc))
     checkpoint_hashes = {}
+    raw_cpis = [{}, {}]
     for name in sorted(wanted & rows[0].keys() & rows[1].keys()):
         left, right = rows[0][name], rows[1][name]
         if not left['checkpoint_sha256'] or left['checkpoint_sha256'] != right['checkpoint_sha256']:
@@ -141,7 +210,7 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
         except (OSError, ValueError, configparser.Error) as exc:
             checks['ini_whitelist_only'] = False
             errors.append(str(exc))
-        for ledger, row in ((baseline, left), (candidate, right)):
+        for side, (ledger, row) in enumerate(((baseline, left), (candidate, right))):
             try:
                 for key in ('ini', 'stats', 'log'):
                     if sha256(row[key]) != row[key + '_sha256']:
@@ -158,6 +227,8 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
                 if ini.get(cpu + '.warmupInstCount') != '20000000' or ini.get(cpu + '.max_insts_any_thread') != '40000000':
                     checks['native_flags_and_window'] = False
                 counts = independent_counts(row['stats'])
+                if any(counts.get(key) != value for key, value in row['counters'].items()):
+                    checks['raw_counters_match'] = False
                 blocks = re.findall(r'Begin Simulation Statistics(.*?)End Simulation Statistics',
                                     Path(row['stats']).read_text(), re.S)
                 matches = [re.search(r'^' + re.escape(cpu) + r'\.committedInsts\s+(\d+)', block, re.M) for block in blocks]
@@ -169,6 +240,8 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
                 if (counts.get(cpu + '.committedInsts') != row['instructions'] or row['instructions'] <= 0
                         or counts.get(cpu + '.numCycles') != row['cycles'] or row['cycles'] <= 0):
                     checks['raw_denominators_match'] = False
+                if counts.get(cpu + '.committedInsts', 0) > 0 and counts.get(cpu + '.numCycles', 0) > 0:
+                    raw_cpis[side][name] = counts[cpu + '.numCycles'] / counts[cpu + '.committedInsts']
                 text = Path(row['log']).read_text(errors='replace')
                 terminals = re.findall(r'^Exiting @ tick \d+ because (.+)$', text, re.M)
                 if (not terminals or terminals[-1] != 'a thread reached the max instruction count'
@@ -216,6 +289,10 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
         checks['weight_conservation'] = False
         checks['restorer_identity_proven'] = False
         errors.append(str(exc))
+    calculated = independently_weighted_scores(dataset, raw_cpis) if checks['weight_conservation'] else dict.fromkeys(candidate['summary'])
+    checks['weighted_formula_conservation'] = checks['weight_conservation'] and all(
+        value is None or (calculated[key] is not None and math.isclose(value, calculated[key], rel_tol=1e-9, abs_tol=1e-12))
+        for key, value in candidate['summary'].items())
     errors.extend(key for key, value in checks.items() if not value and key not in errors)
     passed = all(checks.values())
     return validate('audit_verdict', dict(schema_version=1, paper_id=candidate['paper_id'],

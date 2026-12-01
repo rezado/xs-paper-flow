@@ -26,17 +26,28 @@ from pathlib import Path
 def ticks(): return list(map(int,Path('/proc/stat').read_text().splitlines()[0].split()[1:9]))
 a=ticks(); time.sleep(1); b=ticks(); d=[y-x for x,y in zip(a,b)]
 mem={r.split(':')[0]:int(r.split()[1]) for r in Path('/proc/meminfo').read_text().splitlines()}
-jobs=[]; owned=[]
+jobs=[]; owned=[]; workers=[]
 for p in Path('/proc').glob('[0-9]*'):
  try:
   if Path(p/'stat').read_text().split()[2]=='Z': continue
+  command=(p/'cmdline').read_bytes().decode(errors='replace')
+  if 'xs_paper_flow.runner' in command and 'worker' in command and 'xs-paper-flow-mvp-20261201' in command: workers.append(int(p.name))
   exe=Path(p/'exe').resolve().name
   if not exe.startswith('gem5.'): continue
   jobs.append(int(p.name))
-  if 'xs-paper-flow-mvp-20261201' in (p/'cmdline').read_bytes().decode(errors='replace'): owned.append(int(p.name))
+  if 'xs-paper-flow-mvp-20261201' in command: owned.append(int(p.name))
  except (OSError,IndexError): pass
-print(json.dumps(dict(cpu_busy=1-(d[3]+d[4])/sum(d),available_gib=mem['MemAvailable']/1024**2,gem5_pids=jobs,task_pids=owned)))
+print(json.dumps(dict(cpu_busy=1-(d[3]+d[4])/sum(d),available_gib=mem['MemAvailable']/1024**2,gem5_pids=jobs,task_pids=owned,task_worker_pids=workers)))
 '''
+
+
+def reserved_slots(sample):
+    """A hashing/restoring worker already owns its future GEM5 slot."""
+    return len(sample['gem5_pids']) + max(0, len(sample.get('task_worker_pids', [])) - len(sample['task_pids']))
+
+
+def task_slots(snapshots):
+    return sum(max(len(s.get('task_pids', [])), len(s.get('task_worker_pids', []))) for s in snapshots)
 
 
 def probe(node):
@@ -52,7 +63,7 @@ def probe(node):
     value = json.loads(p.stdout)
     value.update(node=node, sampled_at=time.time())
     value['admitted'] = (value['cpu_busy'] <= .70 and value['available_gib'] >= 100
-                         and len(value['gem5_pids']) < 24)
+                         and reserved_slots(value) < 24)
     return value
 
 
@@ -313,6 +324,50 @@ def point_job(ledger, name, out):
                 parameter_args=ledger['parameter_args'], output=str(out))
 
 
+def start_detached_points(ledger_path, names, nodes=NODES):
+    """Admit a small variant cohort before another controller shares the pool.
+
+    Gate1 ON points can run alongside the required same-binary OFF145. They
+    retain their own ledger and are later collected with evaluate(), without
+    launching any of them again. The normal controller counts pending workers.
+    """
+    if not set(nodes) <= set(NODES):
+        raise ValueError('Disallowed node')
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    with (RUNTIME / 'scheduler.lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        ledger = load(ledger_path)
+        validate('eval_ledger', ledger)
+        if len(names) != len(set(names)) or not set(names) <= set(ledger['population']):
+            raise ValueError('Unknown or repeated Gate1 point')
+        root = RUNTIME / 'runs' / ledger['run_id']
+        root.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            if name in ledger['launches']:
+                continue
+            snapshots = probe_all()
+            with (root / 'detached_admissions.jsonl').open('a') as stream:
+                for sample in snapshots:
+                    stream.write(json.dumps(sample) + '\n')
+            available = [s for s in snapshots if s['node'] in nodes and s['admitted']]
+            if task_slots(snapshots) >= 64 or not available:
+                raise RuntimeError('No compliant slot for detached Gate1 point')
+            node = min(available, key=lambda s: (reserved_slots(s), s['cpu_busy']))['node']
+            out = root / name
+            out.mkdir(parents=True, exist_ok=True)
+            ledger['launches'].append(name)
+            ledger['points'].append(dict(id=name, status='running', node=node, returncode=None,
+                instructions=None, cycles=None, difftest_failures=None, wall_seconds=None,
+                ini=None, ini_sha256=None, stats=None, stats_sha256=None, log=None,
+                log_sha256=None, checkpoint_sha256=None, counters={}))
+            save(ledger_path, ledger)
+            submit(node, point_job(ledger, name, out))
+            state = remote_state(node, root, [name])[name]
+            if not (state['busy'] or state['launched'] or state['ready']):
+                raise RuntimeError('Unacknowledged Gate1 worker; reconcile before continuing: ' + name)
+        return ledger
+
+
 def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=64, selected=None):
     if not 1 <= max_jobs <= 64:
         raise ValueError('Total concurrency must be between 1 and 64')
@@ -329,6 +384,8 @@ def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=64, selected=None
             if len(selected) != len(set(selected)) or not set(selected) <= set(ledger['population']):
                 raise ValueError('Explicit Gate1 selection must contain unique population points')
             queue = [n for n in selected if n not in ledger['launches']]
+        costs = {p['id']: p['seconds'] for p in dataset['points']}
+        queue.sort(key=lambda name: (-costs[name], name))
         active = {p['id']: p['node'] for p in ledger['points'] if p['status'] == 'running'}
         local_root = RUNTIME / 'runs' / ledger['run_id']
         local_root.mkdir(parents=True, exist_ok=True)
@@ -363,7 +420,7 @@ def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=64, selected=None
                         missing.pop(name, None)
                     elif not state['launched']:
                         sample = samples[node]
-                        total = sum(len(s.get('task_pids', [])) for s in snapshots)
+                        total = task_slots(snapshots)
                         if sample.get('admitted') and total < max_jobs:
                             submit(node, point_job(ledger, name, out))
                     else:
@@ -378,13 +435,13 @@ def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=64, selected=None
                             queue.clear()
                             save(ledger_path, ledger)
             if queue and len(active) < max_jobs:
-                occupied = max(len(active), sum(len(s.get('task_pids', [])) for s in snapshots))
+                occupied = max(len(active), task_slots(snapshots))
                 available_slots = max(0, max_jobs - occupied)
                 for node in nodes:
                     sample = samples[node]
                     if not sample['admitted']:
                         continue
-                    slots = min(24 - len(sample['gem5_pids']),
+                    slots = min(24 - reserved_slots(sample),
                                 24 - sum(n == node for n in active.values()),
                                 available_slots, len(queue))
                     available_slots -= slots

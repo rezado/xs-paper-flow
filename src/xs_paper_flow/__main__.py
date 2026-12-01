@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from . import auditor, db, diagnostics, orchestrator, runner, schemas
+from . import auditor, db, diagnostics, evaluation, orchestrator, runner, schemas
 from .common import ROOT, load, save
 
 
@@ -27,6 +27,20 @@ def main(argv=None):
     p.add_argument('path', type=Path)
     p = sub.add_parser('probe')
     p.add_argument('--nodes', nargs='+', default=runner.NODES, choices=runner.NODES)
+    p = sub.add_parser('init-run')
+    p.add_argument('--impl', type=Path, required=True)
+    p.add_argument('--dataset', type=Path, required=True)
+    p.add_argument('--output', type=Path, required=True)
+    p = sub.add_parser('off-equivalence')
+    p.add_argument('--baseline', type=Path, required=True)
+    p.add_argument('--ledger', type=Path, required=True)
+    p.add_argument('--points', nargs='+', required=True)
+    p.add_argument('--output', type=Path)
+    p = sub.add_parser('funnel')
+    for flag in ('spec', 'dataset', 'baseline', 'baseline-impl', 'ledger', 'impl', 'output'):
+        p.add_argument('--' + flag, type=Path, required=True)
+    p.add_argument('--nodes', nargs='+', default=runner.NODES, choices=runner.NODES)
+    p.add_argument('--jobs', type=int, default=64)
     for command in ('plan', 'evaluate', 'ingest', 'diagnose', 'audit'):
         p = sub.add_parser(command)
         p.add_argument('--dataset', type=Path, required=True)
@@ -72,6 +86,22 @@ def main(argv=None):
             result = dict(passed=True, contract=args.name, path=str(args.path))
         elif args.command == 'probe':
             result = runner.probe_all(args.nodes)
+        elif args.command == 'init-run':
+            impl = schemas.validate('impl_manifest', load(args.impl))
+            result = runner.new_ledger(impl['paper_id'], impl['variant'], impl['identity'],
+                                      load(args.dataset), impl['parameter_args'], impl['declared_config_changes'])
+            if args.output.exists():
+                existing = schemas.validate('eval_ledger', load(args.output))
+                if existing['run_id'] != result['run_id']:
+                    raise ValueError('Cannot replace an existing run with a different identity')
+                result = existing
+        elif args.command == 'off-equivalence':
+            result = auditor.off_equivalence(load(args.baseline), load(args.ledger), args.points)
+        elif args.command == 'funnel':
+            full = evaluation.funnel(load(args.spec), args.dataset, args.baseline, args.baseline_impl,
+                args.ledger, args.impl, args.output, args.nodes, args.jobs)
+            result = dict(run_id=full['run_id'], final_tier=full['final_tier'],
+                          full_signoff=full['full_signoff'], output=str(args.output), agent_auto_accept=False)
         elif args.command == 'plan':
             result = runner.tier_plan(load(args.dataset))
         elif args.command == 'evaluate':
@@ -92,11 +122,11 @@ def main(argv=None):
             result = orchestrator.run(args.config, args.state, args.approve_spec)
         else:
             result = orchestrator.call_agent(args.role, args.context.read_text(), args.workspace, args.output)
-        if getattr(args, 'output', None) and args.command not in ('diagnose', 'agent'):
+        if getattr(args, 'output', None) and args.command not in ('diagnose', 'agent', 'funnel'):
             save(args.output, result)
         else:
             print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
-        return 1 if args.command == 'audit' and not result['passed'] else 0
+        return 1 if args.command in ('audit', 'off-equivalence') and not result['passed'] else 0
     except (OSError, ValueError, RuntimeError) as exc:
         print(json.dumps(dict(status='error', error=str(exc)), ensure_ascii=False))
         return 2

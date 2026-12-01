@@ -6,8 +6,8 @@ Build independent Python flow, preserve all reference checkouts/database, freeze
 ## Milestones
 1. complete: inspect dependencies; build typed contracts, DB copy/migrations, scheduler, diagnostics, auditor, orchestrator, CLI and unittest; commit.
 2. complete: isolated latest xs-dev plus 11 optimized commits; build/test; fresh baseline 145/145; registry and ingest.
-3. in_progress: source-based paper spec and implementation plan; isolated faithful Hawkeye v1; GTest and Gate1.
-4. pending: incremental 29 -> 55 -> 145 without duplicate jobs; actual diagnostics; falsifiable v2; repeat gates and tiers.
+3. complete: source-based paper spec and implementation plan; isolated faithful Hawkeye v1; GTest and Gate1.
+4. in_progress: incremental 29 -> 55 -> 145 without duplicate jobs; actual diagnostics; falsifiable v2; repeat gates and tiers.
 5. pending: DB knowledge, independent audit, final reports, cleanup and clean commits.
 
 ## Errors and blockers

@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from .common import ROOT, digest, load, save, sha256
+from .common import ROOT, RUNTIME, digest, load, save, sha256
 from .schemas import validate
 
 STAGES = ('paper_spec', 'implementation', 'gate1', 'evaluation', 'diagnosis', 'adaptation', 'audit_report')
@@ -27,13 +27,13 @@ AGENT_SCHEMA = {
 }
 
 
-def call_agent(role, context, workspace, output):
+def call_agent(role, context, workspace, output, response_schema=None):
     if role not in ROLES:
         raise ValueError('Unknown role')
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     schema = output / 'response.schema.json'
-    save(schema, AGENT_SCHEMA)
+    save(schema, response_schema or AGENT_SCHEMA)
     prompt = (ROOT / 'prompts' / (role + '.md')).read_text() + '\n\nTask context:\n' + context
     (output / 'prompt.md').write_text(prompt)
     command = ['codex', 'exec', '-C', str(workspace), '--sandbox',
@@ -41,7 +41,8 @@ def call_agent(role, context, workspace, output):
                '--output-schema', str(schema), '--output-last-message', str(output / 'response.json'), '-']
     with (output / 'events.log').open('w') as stream:
         result = subprocess.run(command, input=prompt, text=True, stdout=stream,
-                                stderr=subprocess.STDOUT)
+                                stderr=subprocess.STDOUT,
+                                env=dict(os.environ, TMPDIR=str(RUNTIME), PYTHONDONTWRITEBYTECODE='1'))
     save(output / 'invocation.json', dict(command=command, returncode=result.returncode,
          prompt_sha256=sha256(output / 'prompt.md'), schema_sha256=sha256(schema)))
     if result.returncode:
@@ -111,6 +112,8 @@ def run(config_path, state_path, approve_spec=False):
             state['completed'].append(stage['name'])
             save(state_path, state)
         final = config['stages'][-1]
-        state['status'] = 'completed_subset_report' if final.get('allow_subset_report', False) else 'completed'
+        subset_report = any(item.get('contract') == 'audit_verdict' and not load(item['path'])['full_signoff']
+                            for item in final['evidence'])
+        state['status'] = 'completed_subset_report' if subset_report else 'completed'
         save(state_path, state)
         return state

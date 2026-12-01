@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from .common import PERF, fast_eval_imports, load, save, sha256
+from .common import PERF, RUNTIME, fast_eval_imports, load, save, sha256
 from .schemas import validate
 
 TOOLS = {
@@ -28,7 +28,7 @@ def tool(name, args, output):
     script = PERF / TOOLS[name]
     command = [sys.executable, str(script), *map(str, args)]
     result = subprocess.run(command, capture_output=True, text=True,
-                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
+                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1', TMPDIR=str(RUNTIME)))
     receipt = dict(command=command, script_sha256=sha256(script), returncode=result.returncode,
                    stdout=result.stdout, stderr=result.stderr)
     save(output, receipt)
@@ -153,6 +153,7 @@ def diagnose(spec, dataset, baseline, candidate, output):
     tool('compare', ['full', output / 'compare_config.json', '--output', output / 'weighted'], receipt_path)
     receipts.append(str(receipt_path))
     selected = sorted(contributions, key=lambda p: p['spec_log_contribution'])[:2]
+    hotspots = []
     for row in selected:
         folder = output / row['id'].replace('/', '-')
         folder.mkdir(parents=True, exist_ok=True)
@@ -164,6 +165,39 @@ def diagnose(spec, dataset, baseline, candidate, output):
         tool('dip', [Path(controls[row['id']]['ini']).parent, Path(by_id[row['id']]['ini']).parent,
                      '--labels', 'baseline', 'candidate', '-o', folder / 'dip'], receipt_path)
         receipts.append(str(receipt_path))
+        from .auditor import independent_counts
+        measured = dict(id=row['id'], spec_log_contribution=row['spec_log_contribution'], sides={})
+        for label, points in [('baseline', controls), ('candidate', by_id)]:
+            point = points[row['id']]
+            raw = independent_counts(point['stats'])
+            tea_samples = raw['system.cpu.tea.samples']
+            dip_slots = raw['system.cpu.dip.sampledSlots']
+            measured['sides'][label] = dict(stats=point['stats'], stats_sha256=point['stats_sha256'],
+                tea_samples=tea_samples, dip_sampled_slots=dip_slots,
+                retired_instructions=point['instructions'],
+                demand_mpki=dict(l2=1000 * sum(raw[f'system.l2_wrappers.slices{i}.inner_cache.demandMisses::total']
+                    for i in range(4)) / point['instructions'],
+                    l3=1000 * raw['system.l3.demandMisses::total'] / point['instructions']),
+                tea_shares={k.removeprefix('system.cpu.tea.'): v / tea_samples
+                    for k, v in raw.items() if k.startswith(('system.cpu.tea.samplesByState::', 'system.cpu.tea.samplesByEvent::'))},
+                dip_shares={k.removeprefix('system.cpu.dip.'): v / dip_slots
+                    for k, v in raw.items() if k.startswith(('system.cpu.dip.slotsByState::', 'system.cpu.dip.slotsByCause::'))})
+        hotspots.append(measured)
+    save(output / 'hotspot_evidence.json', dict(points=hotspots,
+        scope='Latest raw ROI statistics. TEA retirement sample shares and DIP dispatch-slot shares are separate; event/cause bits overlap.',
+        agent_auto_accept=False))
+    workloads = []
+    for workload in sorted({p['workload'] for p in dataset['points']}):
+        population = [p for p in dataset['points'] if p['workload'] == workload]
+        rows = [p for p in contributions if p['workload'] == workload]
+        workloads.append(dict(workload=workload, benchmark=population[0]['benchmark'],
+            measured_points=len(rows), population_points=len(population),
+            scoped_spec_log_contribution=math.fsum(p['spec_log_contribution'] for p in rows) if rows else None,
+            measured_weighted_delta_cpi=math.fsum(p['weighted_delta_cpi'] for p in rows) if rows else None))
+    save(output / 'workload_contributions.json', dict(scope='full145' if full else 'subset_estimate',
+        workloads=workloads, log_sum=math.fsum(p['spec_log_contribution'] for p in contributions),
+        formula='sum(point log allocations) = log1p(delta_spec06); unmeasured workload allocations stay null',
+        agent_auto_accept=False))
     result = dict(schema_version=1, paper_id=spec['paper_id'], baseline_run_id=baseline['run_id'],
          candidate_run_id=candidate['run_id'], scope='full145' if full else 'subset_estimate',
          metrics=metrics, contributions=contributions,

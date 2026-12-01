@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "paper_id": "hawkeye-isca2016",
+  "title": "Back to the Future: Leveraging Belady's Algorithm for Improved Cache Replacement",
+  "venue_year": "ISCA 2016",
+  "authors": [
+    "Akanksha Jain",
+    "Calvin Lin"
+  ],
+  "sources": [
+    "https://www.cs.utexas.edu/~lin/papers/isca16.pdf",
+    "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/hawkeye-isca2016.pdf",
+    "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/agents/paper-research/response.json"
+  ],
+  "target_subsystem": "L2+L3 cache replacement",
+  "observations": [
+    "Frozen baseline native Full145 passed; L2 actually uses XSDRRIPRP and L3 LRURP.",
+    "Original paper uses a 13-bit hashed-PC index; task explicitly requests12 bits. The measured default is12 bits,13 remains configurable but unmeasured, and this parameter deviation is disclosed.",
+    "Current hierarchy has a 32MiB mostly-exclusive L3 and strong XS prefetchers; original reference is a 2MiB LLC with CRC/CMPsim.",
+    "Prefetch Request flags can survive conversion to ordinary read commands, and valid writeback traffic may lack a PC. Original paper does not specify that integration.",
+    "No historical replacement-policy effects were found; prior prefetch arbitration effect and true L2/L3 metric IDs were retrieved."
+  ],
+  "hypothesis": "Learning past OPTgen reuse feasibility will reduce weighted memory miss cost on mixed-reuse points; XS prefetch/no-PC interactions may refute this prediction.",
+  "expected_signals": [
+    {
+      "metric": "system.l3.demandMisses::total",
+      "direction": "decrease",
+      "rationale": "Fewer LLC demand misses per retired instruction supports improved retention."
+    },
+    {
+      "metric": "system.l2_wrappers.slices0.inner_cache.demandMisses::total",
+      "direction": "decrease",
+      "rationale": "L2 retention hypothesis; a rise is counterevidence, not automatically hidden by a suite gain."
+    },
+    {
+      "metric": "system.l2_wrappers.slices1.inner_cache.demandMisses::total",
+      "direction": "decrease",
+      "rationale": "L2 retention hypothesis; a rise is counterevidence, not automatically hidden by a suite gain."
+    },
+    {
+      "metric": "system.l2_wrappers.slices2.inner_cache.demandMisses::total",
+      "direction": "decrease",
+      "rationale": "L2 retention hypothesis; a rise is counterevidence, not automatically hidden by a suite gain."
+    },
+    {
+      "metric": "system.l2_wrappers.slices3.inner_cache.demandMisses::total",
+      "direction": "decrease",
+      "rationale": "L2 retention hypothesis; a rise is counterevidence, not automatically hidden by a suite gain."
+    },
+    {
+      "metric": "system.l3.replacement_policy.sampledAccesses",
+      "direction": "nonzero",
+      "rationale": "Real Hawkeye activity; oracle reuse feasibility is not future-prediction accuracy."
+    },
+    {
+      "metric": "system.l3.replacement_policy.optgenHits",
+      "direction": "nonzero",
+      "rationale": "Real Hawkeye activity; oracle reuse feasibility is not future-prediction accuracy."
+    },
+    {
+      "metric": "system.l3.replacement_policy.optgenMisses",
+      "direction": "nonzero",
+      "rationale": "Real Hawkeye activity; oracle reuse feasibility is not future-prediction accuracy."
+    },
+    {
+      "metric": "system.l3.replacement_policy.predFriendly",
+      "direction": "nonzero",
+      "rationale": "Real Hawkeye activity; oracle reuse feasibility is not future-prediction accuracy."
+    },
+    {
+      "metric": "system.l3.replacement_policy.predAverse",
+      "direction": "nonzero",
+      "rationale": "Real Hawkeye activity; oracle reuse feasibility is not future-prediction accuracy."
+    },
+    {
+      "metric": "system.l3.replacement_policy.friendlyInsertions",
+      "direction": "nonzero",
+      "rationale": "Real Hawkeye activity; oracle reuse feasibility is not future-prediction accuracy."
+    },
+    {
+      "metric": "system.l3.replacement_policy.averseInsertions",
+      "direction": "nonzero",
+      "rationale": "Real Hawkeye activity; oracle reuse feasibility is not future-prediction accuracy."
+    }
+  ],
+  "stress_points": [
+    "mcf/6753",
+    "soplex_ref/5312",
+    "omnetpp/18492"
+  ],
+  "guard_points": [
+    "hmmer_retro/59969",
+    "sjeng/94536"
+  ],
+  "hardware_bits": {
+    "paper_sampler_payload_bits": 96000,
+    "paper_predictor_13_index_bits": 24576,
+    "requested_predictor_12_index_bits": 12288,
+    "complete_hardware_bits": null
+  },
+  "claims": {
+    "single_core_speedup_vs_lru_sensitive_subset": 0.084,
+    "llc_miss_reduction_vs_lru": 0.17,
+    "four_core_weighted_speedup_vs_lru": 0.15,
+    "additional_llc_dynamic_energy_cacti": 0.01
+  },
+  "declared_config_changes": [
+    "system.l3.replacement_policy.*",
+    "system.l2_wrappers.slices0.inner_cache.replacement_policy.*",
+    "system.l2_wrappers.slices1.inner_cache.replacement_policy.*",
+    "system.l2_wrappers.slices2.inner_cache.replacement_policy.*",
+    "system.l2_wrappers.slices3.inner_cache.replacement_policy.*"
+  ],
+  "agent_auto_accept": false
+}

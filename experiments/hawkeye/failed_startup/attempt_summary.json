@@ -1,0 +1,27 @@
+{
+  "attempts": [
+    {
+      "run_id": "paperflow-hawkeye-v1-c1107f48054c64e8",
+      "reserved_jobs": 5,
+      "archived_launch_files": 5,
+      "results": 5,
+      "successful_full_points": [],
+      "normal_maxinst_terminals": [],
+      "formal": false,
+      "allocated_core_hours": null,
+      "status": "startup_failed"
+    },
+    {
+      "run_id": "paperflow-hawkeye-off-219721c2a956552a",
+      "reserved_jobs": 48,
+      "archived_launch_files": 48,
+      "results": 0,
+      "successful_full_points": [],
+      "normal_maxinst_terminals": [],
+      "formal": false,
+      "allocated_core_hours": null,
+      "status": "cancelled_before_any_full_completion"
+    }
+  ],
+  "agent_auto_accept": false
+}

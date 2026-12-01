@@ -348,6 +348,28 @@ class AuditTests(Fixture):
         result = auditor.audit(a, b, self.dataset)
         self.assertFalse(result['checks']['normal_terminal_and_difftest'])
 
+    def test_reported_weighted_gain_is_independently_recomputed(self):
+        a, b = self.pair()
+        b['summary']['delta_spec06'] = .1
+        result = auditor.audit(a, b, self.dataset)
+        self.assertFalse(result['checks']['weighted_formula_conservation'])
+
+    def test_counter_ledger_cannot_disagree_with_raw_stats(self):
+        a, b = self.pair()
+        b['points'][0]['counters']['system.cpu.numCycles'] = 123
+        result = auditor.audit(a, b, self.dataset)
+        self.assertFalse(result['checks']['raw_counters_match'])
+
+    def test_zero_raw_denominator_fails_without_exception(self):
+        a, b = self.pair()
+        p = b['points'][0]
+        stats = Path(p['stats'])
+        stats.write_text(stats.read_text().replace('system.cpu.committedInsts 20000000', 'system.cpu.committedInsts 0'))
+        for ledger in (a, b):
+            for row in ledger['points']:
+                row['stats_sha256'] = sha256(stats)
+        self.assertFalse(auditor.audit(a, b, self.dataset)['passed'])
+
 
 class DiagnosisTests(Fixture):
     def test_score_uses_runtime_geomean(self):
@@ -403,6 +425,18 @@ class DatabaseTests(Fixture):
         with self.assertRaises(ValueError):
             db.initialize(self.root / 'same', self.root / 'same')
 
+    def test_original_rows_must_survive_additive_writes(self):
+        source, destination = self.initialize()
+        with db.connect(source) as conn:
+            conn.execute("INSERT INTO features VALUES ('original','title','l2','source evidence','now')")
+        with db.connect(destination) as conn:
+            conn.execute("INSERT INTO features VALUES ('original','title','l2','source evidence','now')")
+            conn.execute("INSERT INTO features VALUES ('new','title','l3','new evidence','now')")
+        self.assertTrue(db.audit_copy(destination, source)['passed'])
+        with db.connect(destination) as conn:
+            conn.execute("UPDATE features SET display_name='changed' WHERE feature_key='original'")
+        self.assertFalse(db.audit_copy(destination, source)['passed'])
+
     def test_compatible_ingest_is_idempotent_and_conflicts_rollback(self):
         _, destination = self.initialize()
         a, _ = self.pair()
@@ -433,6 +467,19 @@ class DatabaseTests(Fixture):
                 b['points'][0]['counters']['observed'] = 2.
             with self.assertRaises(ValueError):
                 db.ingest(destination, b, self.dataset, 'conflict')
+
+    def test_replacement_metric_category_uses_instantiated_policy_type(self):
+        _, destination = self.initialize()
+        a, _ = self.pair()
+        self.ini.write_text(self.ini.read_text() + '\n[system.l2.replacement_policy]\ntype=XSDRRIPRP\n'
+                            '\n[system.l3.replacement_policy]\ntype=HawkeyeRP\n')
+        a['points'][0]['counters'] = {'system.l2.replacement_policy.pselValue': 512.,
+                                    'system.l3.replacement_policy.optgenHits': 10.}
+        db.ingest(destination, a, self.dataset, 'fixture')
+        with db.connect(destination, True) as conn:
+            categories = dict(conn.execute('SELECT metric_id,category FROM metric_definitions'))
+        self.assertEqual(categories['gem5.system.l2.replacement_policy.pselValue'], 'gem5')
+        self.assertEqual(categories['gem5.system.l3.replacement_policy.optgenHits'], 'hawkeye')
 
     def test_only_independently_audited_full_run_is_published(self):
         _, destination = self.initialize()
@@ -480,6 +527,21 @@ class OrchestratorTests(Fixture):
         save(path, config)
         with self.assertRaisesRegex(ValueError, 'different flow'):
             orchestrator.run(path, self.root / 'state.json')
+
+    def test_completed_scope_comes_from_actual_audit(self):
+        for full in (False, True):
+            path = self.config()
+            config = load(path)
+            verdict_path = self.root / 'verdict.json'
+            save(verdict_path, dict(schema_version=1, paper_id='fixture', baseline_run_id='a',
+                candidate_run_id='b', passed=True, full_signoff=full, checks={}, evidence=[],
+                errors=[], agent_auto_accept=False))
+            for i in (2, 6):
+                config['stages'][i]['evidence'] = [dict(path=str(verdict_path), contract='audit_verdict')]
+            config['stages'][6]['allow_subset_report'] = True
+            save(path, config)
+            state = orchestrator.run(path, self.root / ('state-' + str(full) + '.json'))
+            self.assertEqual(state['status'], 'completed' if full else 'completed_subset_report')
 
 
 if __name__ == '__main__':

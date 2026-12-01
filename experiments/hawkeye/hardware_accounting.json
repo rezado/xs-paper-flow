@@ -1,0 +1,108 @@
+{
+  "instances": [
+    {
+      "cache": "system.l2_wrappers.slices0.inner_cache",
+      "sets": 1024,
+      "associativity": 8,
+      "predictor_index_bits": 12,
+      "occupancy_buckets_per_set": 17,
+      "logical_fields_bits": {
+        "predictor": 12288,
+        "sampler_payload": 540000,
+        "sampler_valid_and_lru": 31200,
+        "occupancy": 4352,
+        "bucket_epoch_and_valid": 70720,
+        "per_sampled_set_clock": 4096,
+        "sampled_set_map": 7168,
+        "selected_set_ids": 640,
+        "replacement_rrpv_and_valid": 32768
+      },
+      "logical_state_budget_bits": 703232
+    },
+    {
+      "cache": "system.l2_wrappers.slices1.inner_cache",
+      "sets": 1024,
+      "associativity": 8,
+      "predictor_index_bits": 12,
+      "occupancy_buckets_per_set": 17,
+      "logical_fields_bits": {
+        "predictor": 12288,
+        "sampler_payload": 540000,
+        "sampler_valid_and_lru": 31200,
+        "occupancy": 4352,
+        "bucket_epoch_and_valid": 70720,
+        "per_sampled_set_clock": 4096,
+        "sampled_set_map": 7168,
+        "selected_set_ids": 640,
+        "replacement_rrpv_and_valid": 32768
+      },
+      "logical_state_budget_bits": 703232
+    },
+    {
+      "cache": "system.l2_wrappers.slices2.inner_cache",
+      "sets": 1024,
+      "associativity": 8,
+      "predictor_index_bits": 12,
+      "occupancy_buckets_per_set": 17,
+      "logical_fields_bits": {
+        "predictor": 12288,
+        "sampler_payload": 540000,
+        "sampler_valid_and_lru": 31200,
+        "occupancy": 4352,
+        "bucket_epoch_and_valid": 70720,
+        "per_sampled_set_clock": 4096,
+        "sampled_set_map": 7168,
+        "selected_set_ids": 640,
+        "replacement_rrpv_and_valid": 32768
+      },
+      "logical_state_budget_bits": 703232
+    },
+    {
+      "cache": "system.l2_wrappers.slices3.inner_cache",
+      "sets": 1024,
+      "associativity": 8,
+      "predictor_index_bits": 12,
+      "occupancy_buckets_per_set": 17,
+      "logical_fields_bits": {
+        "predictor": 12288,
+        "sampler_payload": 540000,
+        "sampler_valid_and_lru": 31200,
+        "occupancy": 4352,
+        "bucket_epoch_and_valid": 70720,
+        "per_sampled_set_clock": 4096,
+        "sampled_set_map": 7168,
+        "selected_set_ids": 640,
+        "replacement_rrpv_and_valid": 32768
+      },
+      "logical_state_budget_bits": 703232
+    },
+    {
+      "cache": "system.l3",
+      "sets": 32768,
+      "associativity": 16,
+      "predictor_index_bits": 12,
+      "occupancy_buckets_per_set": 33,
+      "logical_fields_bits": {
+        "predictor": 12288,
+        "sampler_payload": 540000,
+        "sampler_valid_and_lru": 31200,
+        "occupancy": 10560,
+        "bucket_epoch_and_valid": 137280,
+        "per_sampled_set_clock": 4096,
+        "sampled_set_map": 229376,
+        "selected_set_ids": 960,
+        "replacement_rrpv_and_valid": 2097152
+      },
+      "logical_state_budget_bits": 3062912
+    }
+  ],
+  "logical_state_budget_bits": 5875840,
+  "accounting": "Explicit logical encoding: 32-bit sampler set ID; full 64-bit tags/PC/time; compact 3-bit predictor, 3-bit RRPV+valid, 7-bit sampled-index lookup, 12-bit LRU rank+valid. Does not model associative lookup wiring or host hash/list objects.",
+  "paper_auxiliary_payload_bits": 128768,
+  "paper_total_payload_at_2mib_bits": 227072,
+  "complete_hardware_bits": null,
+  "incremental_bits_vs_baseline": null,
+  "area": null,
+  "power": null,
+  "timing": null
+}

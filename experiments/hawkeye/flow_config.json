@@ -1,0 +1,126 @@
+{
+  "workspace": "/nfs/home/wujiabin/work/xs-paper-flow",
+  "require_spec_approval": false,
+  "stages": [
+    {
+      "name": "paper_spec",
+      "commands": [
+        [
+          "/usr/bin/python3",
+          "-m",
+          "xs_paper_flow",
+          "validate",
+          "paper_spec",
+          "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/paper_spec.json"
+        ]
+      ],
+      "evidence": [
+        {
+          "path": "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/paper_spec.json",
+          "contract": "paper_spec"
+        }
+      ]
+    },
+    {
+      "name": "implementation",
+      "commands": [
+        [
+          "/usr/bin/python3",
+          "-m",
+          "xs_paper_flow.mvp",
+          "freeze"
+        ]
+      ],
+      "evidence": [
+        {
+          "path": "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v1/impl_manifest.json",
+          "contract": "impl_manifest"
+        }
+      ]
+    },
+    {
+      "name": "gate1",
+      "commands": [
+        [
+          "/usr/bin/python3",
+          "-m",
+          "xs_paper_flow.mvp",
+          "gate1"
+        ]
+      ],
+      "evidence": [
+        {
+          "path": "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v1/gate1_audit.json",
+          "contract": "audit_verdict"
+        }
+      ]
+    },
+    {
+      "name": "evaluation",
+      "commands": [
+        [
+          "/usr/bin/python3",
+          "-m",
+          "xs_paper_flow.mvp",
+          "evaluate-v1"
+        ]
+      ],
+      "evidence": [
+        {
+          "path": "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v1/funnel/funnel.json"
+        }
+      ]
+    },
+    {
+      "name": "diagnosis",
+      "commands": [
+        [
+          "/usr/bin/python3",
+          "-m",
+          "xs_paper_flow.mvp",
+          "diagnose-v1"
+        ]
+      ],
+      "evidence": [
+        {
+          "path": "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v1/diagnostics/diagnosis.json",
+          "contract": "diagnosis"
+        }
+      ]
+    },
+    {
+      "name": "adaptation",
+      "commands": [
+        [
+          "/usr/bin/python3",
+          "-m",
+          "xs_paper_flow.mvp",
+          "adapt-v2"
+        ]
+      ],
+      "evidence": [
+        {
+          "path": "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/v2/funnel/funnel.json"
+        }
+      ]
+    },
+    {
+      "name": "audit_report",
+      "commands": [
+        [
+          "/usr/bin/python3",
+          "-m",
+          "xs_paper_flow.mvp",
+          "finalize"
+        ]
+      ],
+      "allow_subset_report": true,
+      "evidence": [
+        {
+          "path": "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/audit_verdict.json",
+          "contract": "audit_verdict"
+        }
+      ]
+    }
+  ]
+}

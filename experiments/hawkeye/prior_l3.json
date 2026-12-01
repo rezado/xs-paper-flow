@@ -1,0 +1,351 @@
+{
+  "catalog": {
+    "contract": "design-memory-agent/v1",
+    "cohorts": [
+      {
+        "platform": "xiangshan-gem5",
+        "config": "idealkmhv3",
+        "comparison_key": "344be6f7cac074d586ef2c5973de50afdffd2001ddf7ed624c29af559446fe63",
+        "slice_set_id": "d84f4d9d126a05f3d570585ae986b6911dde47a432d70b45ea79d4ae08c90036",
+        "run_count": 3
+      },
+      {
+        "platform": "xiangshan-gem5",
+        "config": "kmhv3",
+        "comparison_key": "22660d4ecb36f58c0cf5771799abc2ec427bbe834a5ab24588d323ea36294370",
+        "slice_set_id": "d84f4d9d126a05f3d570585ae986b6911dde47a432d70b45ea79d4ae08c90036",
+        "run_count": 3
+      },
+      {
+        "platform": "xiangshan-gem5",
+        "config": "kmhv3-native-full",
+        "comparison_key": "cd86a88495b7737582a2e4377231c8268e7c1afe0cea9fa8bfcd1c8bd7bdd81c",
+        "slice_set_id": "paperflow-1e8e850e94dba6f7903c0e28",
+        "run_count": 1
+      },
+      {
+        "platform": "xiangshan-rtl",
+        "config": "DefaultConfig",
+        "comparison_key": "e24dca9dbefce51df9b963c32faf5c543588a21533bcff274816d7efe15b1db1",
+        "slice_set_id": "e05cd84c64ff5ace039ead86e6a228de0ddfd36527dd3b8b28e1fc952626504e",
+        "run_count": 4
+      }
+    ],
+    "runs": [
+      {
+        "run_id": "gem5-weekly:42115195085:kmhv3",
+        "commit_sha": "2061e44b1dfb9dc0f56f94f44edd0d4718ac577e",
+        "platform": "xiangshan-gem5",
+        "config": "kmhv3",
+        "comparison_key": "22660d4ecb36f58c0cf5771799abc2ec427bbe834a5ab24588d323ea36294370",
+        "slice_set_id": "d84f4d9d126a05f3d570585ae986b6911dde47a432d70b45ea79d4ae08c90036",
+        "source_uri": "/nfs/home/share/gem5_ci/performance_data/spec06-rva23-novec-gcc16-1.0c/20261106_055249_2061e44b_kmhv3_run122",
+        "quality": {
+          "score_coverage": "1.0c",
+          "comparison_status": null,
+          "ci_conclusion": "failure",
+          "source_active": null
+        }
+      },
+      {
+        "run_id": "gem5-weekly:43315596206:kmhv3",
+        "commit_sha": "f9649a04eef8615322dfd5f69a5393fc9559854e",
+        "platform": "xiangshan-gem5",
+        "config": "kmhv3",
+        "comparison_key": "22660d4ecb36f58c0cf5771799abc2ec427bbe834a5ab24588d323ea36294370",
+        "slice_set_id": "d84f4d9d126a05f3d570585ae986b6911dde47a432d70b45ea79d4ae08c90036",
+        "source_uri": "/nfs/home/share/gem5_ci/performance_data/spec06-rva23-novec-gcc16-1.0c/20261113_060646_f9649a04ee_kmhv3_run123",
+        "quality": {
+          "score_coverage": "1.0c",
+          "comparison_status": null,
+          "ci_conclusion": "success",
+          "source_active": null
+        }
+      },
+      {
+        "run_id": "gem5-weekly:44620883786:kmhv3",
+        "commit_sha": "275ece544c1666df8ab12d2c4f293b0dfd6e342d",
+        "platform": "xiangshan-gem5",
+        "config": "kmhv3",
+        "comparison_key": "22660d4ecb36f58c0cf5771799abc2ec427bbe834a5ab24588d323ea36294370",
+        "slice_set_id": "d84f4d9d126a05f3d570585ae986b6911dde47a432d70b45ea79d4ae08c90036",
+        "source_uri": "/nfs/home/share/gem5_ci/performance_data/spec06-rva23-novec-gcc16-1.0c/20261120_060556_275ece544_kmhv3_run125",
+        "quality": {
+          "score_coverage": "1.0c",
+          "comparison_status": null,
+          "ci_conclusion": "failure",
+          "source_active": null
+        }
+      },
+      {
+        "run_id": "gem5-weekly:42115195085:idealkmhv3",
+        "commit_sha": "2061e44b1dfb9dc0f56f94f44edd0d4718ac577e",
+        "platform": "xiangshan-gem5",
+        "config": "idealkmhv3",
+        "comparison_key": "344be6f7cac074d586ef2c5973de50afdffd2001ddf7ed624c29af559446fe63",
+        "slice_set_id": "d84f4d9d126a05f3d570585ae986b6911dde47a432d70b45ea79d4ae08c90036",
+        "source_uri": "/nfs/home/share/gem5_ci/performance_data/spec06-rva23-novec-gcc16-1.0c/20261106_055007_2061e44b1d_idealkmhv3_run122",
+        "quality": {
+          "score_coverage": "1.0c",
+          "comparison_status": null,
+          "ci_conclusion": "failure",
+          "source_active": null
+        }
+      },
+      {
+        "run_id": "gem5-weekly:43315596206:idealkmhv3",
+        "commit_sha": "f9649a04eef8615322dfd5f69a5393fc9559854e",
+        "platform": "xiangshan-gem5",
+        "config": "idealkmhv3",
+        "comparison_key": "344be6f7cac074d586ef2c5973de50afdffd2001ddf7ed624c29af559446fe63",
+        "slice_set_id": "d84f4d9d126a05f3d570585ae986b6911dde47a432d70b45ea79d4ae08c90036",
+        "source_uri": "/nfs/home/share/gem5_ci/performance_data/spec06-rva23-novec-gcc16-1.0c/20261113_100822_f9649a04_idealkmhv3_run123",
+        "quality": {
+          "score_coverage": "1.0c",
+          "comparison_status": null,
+          "ci_conclusion": "success",
+          "source_active": null
+        }
+      },
+      {
+        "run_id": "gem5-weekly:44620883786:idealkmhv3",
+        "commit_sha": "275ece544c1666df8ab12d2c4f293b0dfd6e342d",
+        "platform": "xiangshan-gem5",
+        "config": "idealkmhv3",
+        "comparison_key": "344be6f7cac074d586ef2c5973de50afdffd2001ddf7ed624c29af559446fe63",
+        "slice_set_id": "d84f4d9d126a05f3d570585ae986b6911dde47a432d70b45ea79d4ae08c90036",
+        "source_uri": "/nfs/home/share/gem5_ci/performance_data/spec06-rva23-novec-gcc16-1.0c/20261120_054536_275ece54_idealkmhv3_run125",
+        "quality": {
+          "score_coverage": "1.0c",
+          "comparison_status": null,
+          "ci_conclusion": "failure",
+          "source_active": null
+        }
+      },
+      {
+        "run_id": "paperflow-baseline-frozen-off-7ba392257197b637",
+        "commit_sha": "aeb5bb848d884b6fad6e978fd9a7ad2d4cda8c44",
+        "platform": "xiangshan-gem5",
+        "config": "kmhv3-native-full",
+        "comparison_key": "cd86a88495b7737582a2e4377231c8268e7c1afe0cea9fa8bfcd1c8bd7bdd81c",
+        "slice_set_id": "paperflow-1e8e850e94dba6f7903c0e28",
+        "source_uri": "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/baseline_eval_ledger.json",
+        "quality": {
+          "score_coverage": null,
+          "comparison_status": null,
+          "ci_conclusion": null,
+          "source_active": null
+        }
+      },
+      {
+        "run_id": "f0106f04ac1aef918f88fc274e2ded17100ade595c97a286bd448ee7a82fd969",
+        "commit_sha": "ce5476e72df69cd0c948ec53780b3d70cb7b40d4",
+        "platform": "xiangshan-rtl",
+        "config": "DefaultConfig",
+        "comparison_key": "e24dca9dbefce51df9b963c32faf5c543588a21533bcff274816d7efe15b1db1",
+        "slice_set_id": "e05cd84c64ff5ace039ead86e6a228de0ddfd36527dd3b8b28e1fc952626504e",
+        "source_uri": "/nfs/home/cirunner/perf-report/cr260912-ce5476e72-DefaultConfig",
+        "quality": {
+          "score_coverage": "0.3c",
+          "comparison_status": "provisional",
+          "ci_conclusion": null,
+          "source_active": false
+        }
+      },
+      {
+        "run_id": "3ca4079a872acc5595e7304833579574dfbf17a2da7e992004429a614d985349",
+        "commit_sha": "9d4e20172c7ed53b66674e54803204c2c7227d75",
+        "platform": "xiangshan-rtl",
+        "config": "DefaultConfig",
+        "comparison_key": "e24dca9dbefce51df9b963c32faf5c543588a21533bcff274816d7efe15b1db1",
+        "slice_set_id": "e05cd84c64ff5ace039ead86e6a228de0ddfd36527dd3b8b28e1fc952626504e",
+        "source_uri": "/nfs/home/cirunner/perf-report/cr260913-9d4e20172-DefaultConfig",
+        "quality": {
+          "score_coverage": "0.3c",
+          "comparison_status": "provisional",
+          "ci_conclusion": null,
+          "source_active": false
+        }
+      },
+      {
+        "run_id": "af9bdc34e0e3f3226963677be76ebbf9c9e24b6b601e75ce71fcbeffe269c4cf",
+        "commit_sha": "1ac5c4d2fb86f9f11ff77cbdb3512b7de0553b93",
+        "platform": "xiangshan-rtl",
+        "config": "DefaultConfig",
+        "comparison_key": "e24dca9dbefce51df9b963c32faf5c543588a21533bcff274816d7efe15b1db1",
+        "slice_set_id": "e05cd84c64ff5ace039ead86e6a228de0ddfd36527dd3b8b28e1fc952626504e",
+        "source_uri": "/nfs/home/cirunner/perf-report/cr260915-1ac5c4d2f-DefaultConfig",
+        "quality": {
+          "score_coverage": "0.3c",
+          "comparison_status": "provisional",
+          "ci_conclusion": null,
+          "source_active": false
+        }
+      },
+      {
+        "run_id": "e8700de8e371f9a5818705e487fb5eaa185df6bc065579cf2a99d04cad958f27",
+        "commit_sha": "45347aa4725a1b864c925ff3bceb8ae91078b97a",
+        "platform": "xiangshan-rtl",
+        "config": "DefaultConfig",
+        "comparison_key": "e24dca9dbefce51df9b963c32faf5c543588a21533bcff274816d7efe15b1db1",
+        "slice_set_id": "e05cd84c64ff5ace039ead86e6a228de0ddfd36527dd3b8b28e1fc952626504e",
+        "source_uri": "/nfs/home/cirunner/perf-report/cr260920-45347aa47-DefaultConfig",
+        "quality": {
+          "score_coverage": "0.3c",
+          "comparison_status": "provisional",
+          "ci_conclusion": null,
+          "source_active": false
+        }
+      }
+    ],
+    "metrics": [
+      {
+        "metric_id": "gem5.system.l3.ReadExReq.misses::total",
+        "semantic_version": "gem5-final-roi/v1",
+        "display_name": "system.l3.ReadExReq.misses::total",
+        "category": "L3",
+        "kind": "counter",
+        "unit": "count"
+      },
+      {
+        "metric_id": "gem5.system.l3.ReadSharedReq.misses::total",
+        "semantic_version": "gem5-final-roi/v1",
+        "display_name": "system.l3.ReadSharedReq.misses::total",
+        "category": "L3",
+        "kind": "counter",
+        "unit": "count"
+      },
+      {
+        "metric_id": "gem5.system.l3.blockedCycles::no_mshrs",
+        "semantic_version": "gem5-final-roi/v1",
+        "display_name": "system.l3.blockedCycles::no_mshrs",
+        "category": "L3",
+        "kind": "counter",
+        "unit": "cycles"
+      },
+      {
+        "metric_id": "gem5.system.l3.blockedCycles::no_targets",
+        "semantic_version": "gem5-final-roi/v1",
+        "display_name": "system.l3.blockedCycles::no_targets",
+        "category": "L3",
+        "kind": "counter",
+        "unit": "cycles"
+      },
+      {
+        "metric_id": "gem5.system.l3.demandAccesses::total",
+        "semantic_version": "gem5-final-roi/v1",
+        "display_name": "system.l3.demandAccesses::total",
+        "category": "L3",
+        "kind": "counter",
+        "unit": "count"
+      },
+      {
+        "metric_id": "gem5.system.l3.demandMissLatency::total",
+        "semantic_version": "paperflow-v1",
+        "display_name": "system.l3.demandMissLatency::total",
+        "category": "gem5",
+        "kind": "counter",
+        "unit": "count"
+      },
+      {
+        "metric_id": "gem5.system.l3.demandMisses::total",
+        "semantic_version": "gem5-final-roi/v1",
+        "display_name": "system.l3.demandMisses::total",
+        "category": "L3",
+        "kind": "counter",
+        "unit": "count"
+      },
+      {
+        "metric_id": "gem5.system.l3.overallAccesses::total",
+        "semantic_version": "paperflow-v1",
+        "display_name": "system.l3.overallAccesses::total",
+        "category": "gem5",
+        "kind": "counter",
+        "unit": "count"
+      },
+      {
+        "metric_id": "gem5.system.l3.overallMissLatency::total",
+        "semantic_version": "paperflow-v1",
+        "display_name": "system.l3.overallMissLatency::total",
+        "category": "gem5",
+        "kind": "counter",
+        "unit": "count"
+      },
+      {
+        "metric_id": "gem5.system.l3.overallMisses::total",
+        "semantic_version": "paperflow-v1",
+        "display_name": "system.l3.overallMisses::total",
+        "category": "gem5",
+        "kind": "counter",
+        "unit": "count"
+      },
+      {
+        "metric_id": "gem5.system.l3.prefetcher.pfIssued",
+        "semantic_version": "gem5-final-roi/v1",
+        "display_name": "system.l3.prefetcher.pfIssued",
+        "category": "L3",
+        "kind": "counter",
+        "unit": "count"
+      },
+      {
+        "metric_id": "gem5.system.l3.prefetcher.pfLate",
+        "semantic_version": "paperflow-v1",
+        "display_name": "system.l3.prefetcher.pfLate",
+        "category": "gem5",
+        "kind": "counter",
+        "unit": "count"
+      },
+      {
+        "metric_id": "gem5.system.l3.prefetcher.pfUnused",
+        "semantic_version": "gem5-final-roi/v1",
+        "display_name": "system.l3.prefetcher.pfUnused",
+        "category": "L3",
+        "kind": "counter",
+        "unit": "count"
+      },
+      {
+        "metric_id": "gem5.system.l3.prefetcher.pfUseful",
+        "semantic_version": "gem5-final-roi/v1",
+        "display_name": "system.l3.prefetcher.pfUseful",
+        "category": "L3",
+        "kind": "counter",
+        "unit": "count"
+      },
+      {
+        "metric_id": "load_l3_stall_cycles",
+        "semantic_version": "v1",
+        "display_name": "Load L3 stall cycles",
+        "category": "Backend",
+        "kind": "counter",
+        "unit": "cycles"
+      }
+    ],
+    "run_count": 11,
+    "metric_count": 15,
+    "offset": 0,
+    "next_run_offset": null,
+    "next_metric_offset": null,
+    "units": {
+      "rel_gain": "fraction; positive is faster",
+      "weighted_cpi_delta": "cycles/instruction; positive is slower"
+    },
+    "workflow": [
+      "catalog",
+      "history",
+      "compare",
+      "changes",
+      "change --change-id ID"
+    ]
+  },
+  "changes": {
+    "contract": "design-memory-agent/v1",
+    "total": 0,
+    "offset": 0,
+    "next_offset": null,
+    "records": [],
+    "changes_without_effects": 0,
+    "unstructured_changes": [],
+    "detail_query": "change --change-id ID"
+  },
+  "papers": []
+}

@@ -9,6 +9,7 @@ import math
 import json
 from pathlib import Path
 import sqlite3
+import sys
 
 from .common import DB_TOOLS, ROOT, SOURCE_DB, check_population, digest, readonly_python, save, sha256
 from .schemas import validate
@@ -85,6 +86,21 @@ def prior(database, query, limit=10):
     return result
 
 
+def audit_copy(database, source=SOURCE_DB):
+    """Prove every original table definition and row survives in the copy."""
+    tables = {}
+    with connect(database, readonly=True) as conn:
+        conn.execute('ATTACH DATABASE ? AS original', (f'file:{Path(source).resolve()}?mode=ro',))
+        for row in conn.execute("SELECT name,sql FROM original.sqlite_master WHERE type='table'"):
+            name = row['name']
+            definition = conn.execute('SELECT sql FROM main.sqlite_master WHERE type=\'table\' AND name=?', (name,)).fetchone()
+            missing = conn.execute(f'SELECT count(*) FROM (SELECT * FROM original."{name}" EXCEPT SELECT * FROM main."{name}")').fetchone()[0]
+            tables[name] = dict(schema_unchanged=bool(definition and definition[0] == row['sql']),
+                original_rows=conn.execute(f'SELECT count(*) FROM original."{name}"').fetchone()[0],
+                missing_or_changed_original_rows=missing)
+    return dict(passed=all(t['schema_unchanged'] and t['missing_or_changed_original_rows'] == 0 for t in tables.values()), tables=tables)
+
+
 def insert(conn, table, row, update=False):
     columns = list(row)
     suffix = (' ON CONFLICT DO UPDATE SET ' + ','.join(f'{k}=excluded.{k}' for k in columns)) if update else ' ON CONFLICT DO NOTHING'
@@ -98,6 +114,7 @@ def ingest(database, ledger, dataset, source_uri, audit_verdict=None):
     A run is immutable at a given measured point. Resuming only adds new points.
     Subset suite numbers are explicitly marked estimates.
     """
+    from .auditor import flatten_ini
     validate('eval_ledger', ledger)
     check_population(dataset, ledger['identity']['profile_sha256'])
     if set(ledger['population']) != {p['id'] for p in dataset['points']}:
@@ -155,6 +172,7 @@ def ingest(database, ledger, dataset, source_uri, audit_verdict=None):
              slice_set_id=sid, snapshot_identity=digest(identity),
              experiment_json=json.dumps(ledger, ensure_ascii=False), platform='xiangshan-gem5'), update=True)
         for p in successes:
+            ini = flatten_ini(p['ini'])
             n, cycles = p['instructions'], p['cycles']
             row = dict(run_id=run_id, slice_id=slice_ids[p['id']], status='valid', seed=1,
                  window_id='native-roi-20M', instructions=n, cycles=cycles,
@@ -172,7 +190,7 @@ def ingest(database, ledger, dataset, source_uri, audit_verdict=None):
                 if not version_row:
                     path, _, stat = raw_name.rpartition('.')
                     insert(conn, 'metric_definitions', dict(metric_id=metric, semantic_version=version,
-                         display_name=raw_name, category='hawkeye' if 'replacement_policy' in raw_name else 'gem5',
+                         display_name=raw_name, category='hawkeye' if ini.get(path + '.type') == 'HawkeyeRP' else 'gem5',
                          kind='counter', unit='count', direction='context-dependent',
                          source_match_json=json.dumps(dict(path=path, name=stat, expected_matches=1)),
                          aggregation_rule='raw'))
@@ -230,9 +248,17 @@ def record_paper(database, experiment, claims):
             insert(conn, 'paper_claim_audits', dict(paper_id=experiment['paper_id'], **claim), update=True)
 
 
-def analyze_code(database, git_repo, base, target, use_ai=True):
+def analyze_code(database, git_repo, base, target, use_ai=True, force=False):
     if Path(database).resolve() == SOURCE_DB.resolve():
         raise ValueError('Protected source database is read-only')
-    args = ['range', '--db', database, '--git-repo', git_repo,
-            '--repo-key', 'xiangshan-gem5', '--base', base, '--target', target]
-    return readonly_python(DB_TOOLS / 'tools/analyze_code_changes.py', args + ([] if use_ai else ['--no-ai']))
+    # The CLI's 55k default truncates this implementation before the tag hooks.
+    # Reuse its producer API with the complete function-context diff.
+    sys.dont_write_bytecode = True
+    if str(DB_TOOLS) not in sys.path:
+        sys.path.insert(0, str(DB_TOOLS))
+    from commit_ipc_trend.code_changes import analyze_change, collect_range_diff
+    from commit_ipc_trend.store import Store
+    bundle = collect_range_diff(Path(git_repo), base, target, 'xiangshan-gem5', max_diff_chars=sys.maxsize)
+    with Store(database) as store:
+        store.initialize()
+        return analyze_change(store, bundle, use_ai=use_ai, force=force, timeout=600)

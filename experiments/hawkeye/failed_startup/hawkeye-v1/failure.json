@@ -1,0 +1,8 @@
+{
+  "reason": "ON configuration failed before simulation: MemorySize was stringified as 524288.0. OFF batch cancelled; not formal measured evidence.",
+  "run_id": "paperflow-hawkeye-v1-c1107f48054c64e8",
+  "agent_auto_accept": false,
+  "archived_binary": "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/failed_startup/gem5.fast",
+  "binary_sha256": "5a22d4b97574a64388a4680d91bfbd4c073194dc98ad6f1264df9ffbeed92263",
+  "total_core_hours": null
+}

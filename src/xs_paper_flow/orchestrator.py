@@ -1,0 +1,112 @@
+"""Seven durable stages with explicit evidence gates and optional spec approval."""
+
+from __future__ import annotations
+
+import fcntl
+import os
+from pathlib import Path
+import subprocess
+import time
+
+from .common import ROOT, digest, load, save, sha256
+from .schemas import validate
+
+STAGES = ('paper_spec', 'implementation', 'gate1', 'evaluation', 'diagnosis', 'adaptation', 'audit_report')
+ROLES = ('paper_analyst', 'gem5_implementer', 'perf_diagnostician', 'independent_auditor')
+AGENT_SCHEMA = {
+    'type': 'object', 'additionalProperties': False,
+    'properties': {
+        'role': {'type': 'string', 'enum': list(ROLES)},
+        'status': {'type': 'string', 'enum': ['completed', 'blocked']},
+        'result_path': {'type': ['string', 'null']},
+        'evidence': {'type': 'array', 'items': {'type': 'string'}},
+        'limitations': {'type': 'array', 'items': {'type': 'string'}},
+        'agent_auto_accept': {'type': 'boolean', 'enum': [False]},
+    },
+    'required': ['role', 'status', 'result_path', 'evidence', 'limitations', 'agent_auto_accept'],
+}
+
+
+def call_agent(role, context, workspace, output):
+    if role not in ROLES:
+        raise ValueError('Unknown role')
+    output = Path(output).resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    schema = output / 'response.schema.json'
+    save(schema, AGENT_SCHEMA)
+    prompt = (ROOT / 'prompts' / (role + '.md')).read_text() + '\n\nTask context:\n' + context
+    (output / 'prompt.md').write_text(prompt)
+    command = ['codex', 'exec', '-C', str(workspace), '--sandbox',
+               'workspace-write' if role == 'gem5_implementer' else 'read-only',
+               '--output-schema', str(schema), '--output-last-message', str(output / 'response.json'), '-']
+    with (output / 'events.log').open('w') as stream:
+        result = subprocess.run(command, input=prompt, text=True, stdout=stream,
+                                stderr=subprocess.STDOUT)
+    save(output / 'invocation.json', dict(command=command, returncode=result.returncode,
+         prompt_sha256=sha256(output / 'prompt.md'), schema_sha256=sha256(schema)))
+    if result.returncode:
+        raise RuntimeError('Agent failed; inspect ' + str(output / 'events.log'))
+    value = load(output / 'response.json')
+    if value['role'] != role or value['agent_auto_accept'] is not False:
+        raise ValueError('Invalid agent response identity or acceptance')
+    return value
+
+
+def check_stage(index, stage):
+    evidence = stage['evidence']
+    if not evidence:
+        raise ValueError('Every stage needs reviewable evidence')
+    for item in evidence:
+        path = Path(item['path'])
+        if not path.is_file():
+            raise ValueError('Missing stage evidence: ' + str(path))
+        if item.get('contract'):
+            value = validate(item['contract'], load(path))
+            if item['contract'] == 'audit_verdict' and not value['passed']:
+                raise ValueError('Audit gate rejected: ' + str(path))
+    if index in (2, 6) and not any(item.get('contract') == 'audit_verdict' for item in evidence):
+        raise ValueError('Gate1/final stage must include an independent audit verdict')
+
+
+def run(config_path, state_path, approve_spec=False):
+    config = load(config_path)
+    if [s['name'] for s in config['stages']] != list(STAGES):
+        raise ValueError('Exactly the seven ordered stages are required')
+    state_path = Path(state_path)
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    with state_path.with_suffix('.lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        state = load(state_path) if state_path.exists() else dict(
+            config_sha256=sha256(config_path), completed=[], spec_approved=False,
+            status='running', agent_auto_accept=False)
+        if state['config_sha256'] != sha256(config_path):
+            raise ValueError('Cannot resume a different flow configuration')
+        state['spec_approved'] |= approve_spec
+        for index, stage in enumerate(config['stages']):
+            if stage['name'] in state['completed']:
+                check_stage(index, stage)
+                continue
+            if index == 1 and config.get('require_spec_approval', False) and not state['spec_approved']:
+                state['status'] = 'awaiting_spec_approval'
+                save(state_path, state)
+                return state
+            state.update(status='running', current_stage=stage['name'])
+            save(state_path, state)
+            try:
+                for ordinal, command in enumerate(stage['commands']):
+                    if not isinstance(command, list) or not all(isinstance(c, str) for c in command):
+                        raise ValueError('Commands must be argument arrays, not shell strings')
+                    with (state_path.parent / f'{index}-{ordinal}.log').open('w') as log:
+                        subprocess.run(command, cwd=config.get('workspace', ROOT),
+                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'),
+                            stdout=log, stderr=subprocess.STDOUT, check=True)
+                check_stage(index, stage)
+            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                state.update(status='blocked', error=str(exc))
+                save(state_path, state)
+                raise
+            state['completed'].append(stage['name'])
+            save(state_path, state)
+        state['status'] = 'completed'
+        save(state_path, state)
+        return state

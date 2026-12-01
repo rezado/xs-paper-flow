@@ -1,0 +1,55 @@
+# xs-paper-flow
+
+从论文规格、隔离实现到 XS-GEM5 Full 评估、归因和独立审计的 Python 3.11+ 工程。
+本工程默认不会接受优化：所有契约、状态和审计回执的 `agent_auto_accept=false`。
+
+在仓库根目录运行（仅依赖 Python 标准库）：
+
+```bash
+export PYTHONPATH="$PWD/src"
+export PYTHONDONTWRITEBYTECODE=1
+python3 -m xs_paper_flow --help
+python3 -m unittest discover -s tests -v
+python3 -m xs_paper_flow init-db
+python3 -m xs_paper_flow query replacement
+python3 -m xs_paper_flow probe --nodes node033 node030
+```
+
+也可在自有虚拟环境 `pip install -e .` 后直接使用模块或 `xs-paper-flow` 命令。
+
+`schemas.py` 定义五种强类型 JSON 契约，`schema` 导出 JSON Schema，`validate`
+严格检查字段、类型、正式窗口与重复作业。`db.py` 以 SQLite 在线备份 API 只读
+复制原件，保留原 18 表并幂等增加两张论文表。大数据库独立持久化在
+`data/performance.sqlite`，不进入 Git；来源哈希及原始行数在 `data/source_snapshot.json`。
+
+`runner.py` 通过 SSH 检查 CPU busy≤70%、内存≥100GiB、节点 GEM5<24，
+只允许 node033/030/042/037/041。全局控制器锁将本任务总并发限制到 64。
+每个进程使用独立 `m5out/dramsim3`，原生 20M warmup+20M ROI、seed1、
+DiffTest、mem-dedup、单核 TEA/DIP；拒绝用短窗与 warmstate 代替正式结果。
+29-BM 初筛使用只读复用的 `bm_stratified_weight`；补 26 个缺失 workload
+至 55，再补剩余 90 点至 145。每个 run 的 launch ID 只允许出现一次。
+已启动或失败任务不会被无声重跑；断点恢复首先收集远端回执。
+
+`auditor.py` 独立读取原始 stats/log/INI，核对同一 binary、REF、配置脚本、
+profile 与 restorer 身份、INI 白名单、真实分母和终态。新的 binary 必须重新
+测量其 OFF 对照。旧冻结 binary 的结果只能作为历史证据。子集审计可以通过，
+`full_signoff` 必须覆盖完整 145 点；通过仍保持 `agent_auto_accept=false`。
+
+`diagnostics.py` 提供七个 xs-perf CLI 的只读桥接、按完整 profile 计算的正负贡献、
+子集估计和预期信号核对。29/55 点结果必须标记 `subset_estimate`。
+缺统计与未测指标保留 `null`。全量公式先计算 workload 指令量和 SimPoint
+权重归一化后的 benchmark CPI，再计算 benchmark 等权几何收益。
+
+`orchestrator.py` 固定七阶段顺序：规格 → 实现 → Gate1 → 评估 → 诊断 →
+适配 → 审计报告。`flow --config ... --state ...` 支持断点恢复；配置中
+`require_spec_approval=true` 时用 `--approve-spec` 放行，否则全自动推进。
+每阶段指定 `commands` 参数数组和 `evidence` 文件列表，JSON 证据附带
+`contract` 名称。Gate1 和终审必须提供真实通过的 `audit_verdict`。
+`prompts/` 的四角色通过 `agent ROLE --context ... --workspace ... --output ...`
+调用 `codex exec --output-schema`，独立审计角色使用只读模式。
+
+所有基础设施源码及原数据库只读复用。open27 与计算侧 home 并不共享，
+启动前必须将本工程和专用 GEM5 源码/二进制显式同步到相同远端路径，结束后
+回收原始回执。运行日志、大构建与中间文件放在 `~/.tmp/xs-paper-flow-mvp-20261201/`。
+
+正式实验状态和限制见 `docs/mvp_hawkeye_report.md`，持久计划见 `task_plan.md`。

@@ -1,0 +1,98 @@
+"""Command line entry point: python3 -m xs_paper_flow."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from . import auditor, db, diagnostics, orchestrator, runner, schemas
+from .common import ROOT, load, save
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='command', required=True)
+    p = sub.add_parser('init-db')
+    p.add_argument('--db', type=Path, default=ROOT / 'data/performance.sqlite')
+    p = sub.add_parser('query')
+    p.add_argument('query')
+    p.add_argument('--db', type=Path, default=ROOT / 'data/performance.sqlite')
+    p.add_argument('--limit', type=int, default=10)
+    p = sub.add_parser('schema')
+    p.add_argument('name', choices=schemas.CONTRACTS)
+    p.add_argument('--output', type=Path)
+    p = sub.add_parser('validate')
+    p.add_argument('name', choices=schemas.CONTRACTS)
+    p.add_argument('path', type=Path)
+    p = sub.add_parser('probe')
+    p.add_argument('--nodes', nargs='+', default=runner.NODES, choices=runner.NODES)
+    for command in ('plan', 'evaluate', 'ingest', 'diagnose', 'audit'):
+        p = sub.add_parser(command)
+        p.add_argument('--dataset', type=Path, required=True)
+        p.add_argument('--output', type=Path)
+        if command in ('evaluate', 'ingest', 'diagnose', 'audit'):
+            p.add_argument('--ledger', type=Path, required=True)
+        if command in ('diagnose', 'audit'):
+            p.add_argument('--baseline', type=Path, required=True)
+        if command == 'evaluate':
+            p.add_argument('--tier', type=int, choices=(1, 2, 3), required=True)
+            p.add_argument('--nodes', nargs='+', default=runner.NODES, choices=runner.NODES)
+            p.add_argument('--jobs', type=int, default=64)
+        if command == 'ingest':
+            p.add_argument('--db', type=Path, default=ROOT / 'data/performance.sqlite')
+        if command == 'diagnose':
+            p.add_argument('--spec', type=Path, required=True)
+        if command == 'audit':
+            p.add_argument('--tier', type=int, choices=(1, 2, 3), default=3)
+    p = sub.add_parser('flow')
+    p.add_argument('--config', type=Path, required=True)
+    p.add_argument('--state', type=Path, required=True)
+    p.add_argument('--approve-spec', action='store_true')
+    p = sub.add_parser('agent')
+    p.add_argument('role', choices=orchestrator.ROLES)
+    p.add_argument('--context', type=Path, required=True)
+    p.add_argument('--workspace', type=Path, default=ROOT)
+    p.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == 'init-db':
+            result = db.initialize(args.db)
+        elif args.command == 'query':
+            result = db.prior(args.db, args.query, args.limit)
+        elif args.command == 'schema':
+            result = schemas.json_schema(schemas.CONTRACTS[args.name])
+        elif args.command == 'validate':
+            schemas.validate(args.name, load(args.path))
+            result = dict(passed=True, contract=args.name, path=str(args.path))
+        elif args.command == 'probe':
+            result = runner.probe_all(args.nodes)
+        elif args.command == 'plan':
+            result = runner.tier_plan(load(args.dataset))
+        elif args.command == 'evaluate':
+            result = runner.evaluate(args.ledger, load(args.dataset), args.tier, args.nodes, args.jobs)
+        elif args.command == 'ingest':
+            result = db.ingest(args.db, load(args.ledger), load(args.dataset), str(args.ledger))
+        elif args.command == 'audit':
+            ledger = load(args.ledger)
+            result = auditor.audit(load(args.baseline), ledger, load(args.dataset), ledger['tiers'][str(args.tier)])
+        elif args.command == 'diagnose':
+            if not args.output:
+                parser.error('diagnose requires --output')
+            result = diagnostics.diagnose(load(args.spec), load(args.dataset), load(args.baseline), load(args.ledger), args.output)
+        elif args.command == 'flow':
+            result = orchestrator.run(args.config, args.state, args.approve_spec)
+        else:
+            result = orchestrator.call_agent(args.role, args.context.read_text(), args.workspace, args.output)
+        if getattr(args, 'output', None) and args.command not in ('diagnose', 'agent'):
+            save(args.output, result)
+        else:
+            print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
+        return 1 if args.command == 'audit' and not result['passed'] else 0
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(json.dumps(dict(status='error', error=str(exc)), ensure_ascii=False))
+        return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

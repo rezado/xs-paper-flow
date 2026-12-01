@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xs-paper-flow"
+version = "0.1.0"
+description = "Auditable paper-to-XS-GEM5 experiments"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+xs-paper-flow = "xs_paper_flow.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

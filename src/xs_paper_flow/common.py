@@ -1,0 +1,56 @@
+"""Small shared filesystem and process primitives."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+WORK = Path('/nfs/home/wujiabin/work')
+ROOT = Path(__file__).resolve().parents[2]
+RUNTIME = Path.home() / '.tmp/xs-paper-flow-mvp-20261201'
+PERF = WORK / 'xs-perf'
+DB_TOOLS = WORK / 'XiangShan-Dashboard-wt-diff-db/internal/data_import'
+FAST_EVAL = WORK / 'warmup_fingerprint/src'
+ARCHIVE = Path('/nfs/home/share/checkpoints_profiles/spec06_gcc16_rva23_novec_260820')
+SOURCE_DB = Path.home() / '.tmp/agent-memory-20261127/performance.sqlite'
+
+
+def load(path):
+    return json.loads(Path(path).read_text())
+
+
+def save(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pending = path.with_name(path.name + '.new')
+    pending.write_text(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + '\n')
+    pending.replace(path)
+
+
+def sha256(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def digest(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def readonly_python(script, args):
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+    result = subprocess.run([sys.executable, str(script), *map(str, args)],
+                            env=env, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(f'{script}: {result.stdout}\n{result.stderr}')
+    return json.loads(result.stdout)
+
+
+def fast_eval_imports():
+    if str(FAST_EVAL) not in sys.path:
+        sys.path.insert(0, str(FAST_EVAL))
+    # Imports from the protected reference must never write bytecode there.
+    sys.dont_write_bytecode = True

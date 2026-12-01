@@ -1,5 +1,5 @@
 {
-  "status": "building_not_frozen",
+  "status": "frozen_measured",
   "worktree": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-baseline",
   "branch": "paperflow/baseline-xsdev-opt",
   "base_git_sha": "b54e9fed56de4df35523d1fa8d116aff44a32668",

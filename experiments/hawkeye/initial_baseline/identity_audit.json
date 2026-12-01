@@ -1,0 +1,16 @@
+{
+  "passed": true,
+  "manifest": "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/baseline-identity-manifest.json",
+  "build": "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/build-baseline.json",
+  "source_patch": "/nfs/home/wujiabin/.tmp/xs-paper-flow-mvp-20261201/baseline.patch",
+  "binary": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-baseline/build/RISCV/gem5.fast",
+  "binary_sha256": "f35fd356386a3995bc5963016805405374da6828323fab12017be89d5c5adcf4",
+  "source_patch_sha256": "b3f4f9286641022a4e25fb5d1c4315fdd8c577b5e186eeb2641cc19c3453af32",
+  "checks": {
+    "build_completed_successfully": true,
+    "manifest_binary_matches_file": true,
+    "build_binary_matches_file": true,
+    "manifest_source_matches_patch": true,
+    "build_source_matches_patch": true
+  }
+}

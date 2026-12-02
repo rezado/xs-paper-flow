@@ -2,5 +2,14 @@ __pycache__/
 *.pyc
 *.egg-info/
 .venv/
+.tmp/
+build/
+dist/
+*.sqlite*
+*.db
+*.db-*
 data/*.sqlite*
 data/*.db*
+
+# Large generated DIP details remain local; summaries stay versioned.
+/experiments/hawkeye/*/diagnostics/gobmk_nngs-28380/dip/pcs.csv

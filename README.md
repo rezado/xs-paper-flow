@@ -64,3 +64,26 @@ profile 与 restorer 身份、INI 白名单、真实分母和终态。新的 bin
 全量审计的完整 run 标为 `published`；`ingest --audit ...` 提交该证据。
 
 正式实验状态和限制见 `docs/mvp_hawkeye_report.md`，持久计划见 `task_plan.md`。
+
+## 历史性能知识库（零新增仿真）
+
+独立 CLI 使用同一个只读物化库；不依赖可视化模块。生产 `node030` 只读抽取的配置在
+`data/history_sources.json`，SQLite 产物 `data/history_knowledge.sqlite` 已被 Git 忽略。
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m xs_paper_flow history build
+PYTHONPATH=src python3 -m xs_paper_flow history prior --subsystem l2_cache_prefetch
+PYTHONPATH=src python3 -m xs_paper_flow history workload --name gobmk --json
+PYTHONPATH=src python3 -m xs_paper_flow history targets --subsystem bpu --budget 29 --json
+PYTHONPATH=src python3 -m xs_paper_flow history rank-experiment \
+  --summary experiments/hawkeye/mvp_summary.json --subsystem l2_cache_prefetch --json
+```
+
+安装本包后也可使用 `xs-hist`，参数与 `history` 后的参数相同。所有查询支持 `--db`、
+`--json`、`--output`。`build` 默认复用指纹未变的生产快照，`--refresh` 强制重新只读抽取；
+本地物化库每次原子重建。`--as-of YYYY-MM-DD` 固定近六个月窗口，`--threshold-pct` 默认 1%。
+生产源持续变化时，抽取会拒绝不稳定快照；`build --offline` 可从已有稳定生产投影重建。
+
+历史按平台、配置、编译器、checkpoint 阶段、profile、公式和覆盖率分开；条件未知、
+跨多个提交和子集实验均显式标注。29-BM 保底是 benchmark 覆盖，不等于候选全点测量。
+`history_kb_report.md`、紧凑摘要和 `history_context_hawkeye.json` 写到配置的报告目录。

@@ -3,6 +3,7 @@
 from copy import deepcopy
 import json
 import math
+import os
 from pathlib import Path
 import sqlite3
 import shlex
@@ -34,7 +35,7 @@ def dataset():
 
 class Fixture(unittest.TestCase):
     def setUp(self):
-        temp_root = Path.home() / '.tmp/xs-paper-flow-tests'
+        temp_root = Path(os.environ.get('TMPDIR', Path.home() / '.tmp/xs-paper-flow-tests'))
         temp_root.mkdir(parents=True, exist_ok=True)
         self.tmp = tempfile.TemporaryDirectory(dir=temp_root)
         self.addCleanup(self.tmp.cleanup)

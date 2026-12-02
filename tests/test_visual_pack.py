@@ -89,6 +89,47 @@ class VisualPackTests(unittest.TestCase):
         self.assertIn('&lt;script&gt;', supplied)
         self.assertNotIn('<script>alert(1)', supplied)
 
+    def test_history_schema_renders_cohorts_guardrails_and_ideal_space(self):
+        cohort = dict(platform='GEM5', config='kmhv3', count=63, descriptive_percentile=9.5238,
+                      comparability_status='archive_conditions_unknown', closest=[dict(
+                          title='stream <script>unsafe</script>', date='2026-08-10', delta_spec06_pct=-.758,
+                          commits=[dict(sha='hidden-detail')])])
+        history = dict(schema_version='xs-history-context/v1', subsystem='l2_cache_prefetch',
+            variants=[dict(variant='v1', measured_points=29, delta_spec06_pct=-.708184,
+                historical_cohorts=[cohort, dict(platform='RTL', config='DefaultConfig', count=5,
+                    descriptive_percentile=0., comparability_status='historical_provisional', closest=[])]),
+                dict(variant='v2', measured_points=29, delta_spec06_pct=-.403057, historical_cohorts=[])],
+            historical_prior=dict(sentinels=[dict(subsystem='l2_cache_prefetch', name='mcf', platform='GEM5',
+                config='kmhv3', group_key='abc123456789', transitions=20, significant_count=4, negative_count=3,
+                mean_abs_pct=.815, worst_pct=-4.5627), dict(subsystem='frontend', name='unrelated-sentinel')],
+                ideal_headroom=[dict(benchmark='bwaves', base_score=40.012, ideal_score=48.760, gap_pct=21.86344,
+                    date='2026-11-19', dataset='GEM5 Weekly')]))
+        rendered = visual.history_section(history)
+        for text in ('29 点子集描述位置，非等价全量排名', 'Hawkeye v1', 'Hawkeye v2', 'GEM5', 'RTL',
+                     '<td>63</td>', '<td>5</td>', '9.5%', '0.0%', '−0.708%', '−0.403%',
+                     '档案条件未核实', '暂定历史证据', 'stream &lt;script&gt;', '-0.76%',
+                     'mcf', 'abc12345', '-4.56%', '21.86%', 'idealkmhv3 / kmhv3',
+                     'evidence/history_context.json'):
+            self.assertIn(text, rendered)
+        for text in ('952.4%', '2186.34%', 'hidden-detail', 'unrelated-sentinel', '<script>', '<pre>'):
+            self.assertNotIn(text, rendered)
+
+    def test_large_unknown_history_has_bounded_top_level_summary(self):
+        history = dict(schema_version='future/v2', note='中文' * 500000,
+                       nested=dict(secret='nested-payload'), records=['large-record'] * 10000, value=None)
+        rendered = visual.history_section(history)
+        self.assertLess(len(rendered.encode('utf-8')), 4000)
+        self.assertIn('列表（10000 项）', rendered)
+        self.assertIn('对象（1 个键）', rendered)
+        self.assertIn('N/A', rendered)
+        self.assertIn('evidence/history_context.json', rendered)
+        self.assertNotIn('nested-payload', rendered)
+        self.assertNotIn('large-record', rendered)
+        self.assertNotIn('<pre>', rendered)
+        many_keys = visual.history_section({str(i): 'v' for i in range(10000)})
+        self.assertEqual(many_keys.count('<tr>'), 13)
+        self.assertIn('列表（10000 项）', visual.history_section(['x'] * 10000))
+
     def test_cli_dispatch_keeps_report_output_separate_from_json_output(self):
         with patch.object(visual, 'build_pack', return_value=dict(status='complete')) as build, patch('builtins.print'):
             result = main(['report-pack', '--experiment-dir', str(self.root/'experiment'),

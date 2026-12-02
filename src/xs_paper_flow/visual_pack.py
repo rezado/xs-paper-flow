@@ -287,6 +287,75 @@ def check_offline(root):
     return dict(passed=True, checked_documents=checked, checked_resources=resources, external_resources=0)
 
 
+def history_section(history):
+    """Show selected history facts; keep full evidence outside the reading page."""
+    if history is None:
+        return ''
+    body = '<section id="history"><h2>历史对比上下文</h2>'
+    original = '<p><a href="evidence/history_context.json">查看完整原始 JSON</a></p></section>'
+    if not isinstance(history, dict) or history.get('schema_version') != 'xs-history-context/v1':
+        def summary(value):
+            if isinstance(value, dict):
+                return f'对象（{len(value)} 个键）'
+            if isinstance(value, list):
+                return f'列表（{len(value)} 项）'
+            if isinstance(value, bool):
+                return '是' if value else '否'
+            if value is None:
+                return None
+            text = str(value)
+            return text[:160] + ('…' if len(text) > 160 else '')
+
+        items = list(history.items())[:12] if isinstance(history, dict) else [('内容', history)]
+        body += '<p class="muted">通用上下文摘要：最多展示 12 个顶层字段，长文本截短；完整内容保留在原始文件。</p>'
+        return body + table(['字段', '摘要'], [[str(k)[:48], summary(v)] for k, v in items]) + original
+
+    def pct(value, *, signed=True):
+        # History fields ending in _pct already use percentage units.
+        return None if value is None else format(value, '+.2f' if signed else '.1f') + '%'
+
+    variants = history.get('variants', [])
+    prior = history.get('historical_prior', {})
+    body += '<p class="note"><strong>29 点子集描述位置，非等价全量排名。</strong>Hawkeye v1 / v2 仅完成共同已测子集；GEM5 与 RTL 按平台、配置和历史证据分层展示，不合并排名，也不代表全量收益或签核。百分位从低到高，表示该层历史变化不高于本次子集变化的比例。</p>'
+    body += '<div class="cards">'
+    for variant in variants:
+        delta = variant.get('delta_spec06_pct')
+        label = 'Hawkeye ' + str(variant.get('variant', 'N/A'))
+        body += '<div class="card"><h3>' + escape(label) + '</h3><div class="metric ' + ('gain' if delta is not None and delta >= 0 else 'loss') + '">' + escape('N/A' if delta is None else f'{delta:+.3f}%'.replace('-', '−')) + '</div><p class="muted">' + escape(str(variant.get('measured_points', 'N/A'))) + ' 个已测点 · SPEC06 相对 OFF</p></div>'
+    body += '</div><h3>Hawkeye v1 / v2 在历史坐标系中的位置</h3>'
+    cohort_labels = {'archive_conditions_unknown': '档案条件未核实', 'same_profile_history': '同 profile 历史',
+                     'historical_provisional': '暂定历史证据'}
+    rows = []
+    for variant in variants:
+        for cohort in variant.get('historical_cohorts', []):
+            nearest = cohort.get('closest', [])[:1]
+            neighbor = None
+            if nearest:
+                item = nearest[0]
+                neighbor = f"{item.get('title', 'N/A')} · {item.get('date', 'N/A')} · SPEC06 {pct(item.get('delta_spec06_pct')) or 'N/A'}"
+            status = cohort.get('comparability_status')
+            rows.append(['Hawkeye ' + str(variant.get('variant', 'N/A')),
+                         cohort.get('platform'), cohort.get('config'), cohort_labels.get(status, status),
+                         cohort.get('count'), pct(cohort.get('descriptive_percentile'), signed=False), neighbor])
+    body += table(['候选', '平台', '配置', '历史分层', '历史样本数', '描述百分位（低→高）', '最近的历史 Feature / 变更'], rows)
+    body += '<p class="caption">样本数为历史变更条目数，各分层单独计数。同 profile 历史也不等于与本次 29 点子集直接可比。近邻按收益幅度接近选取；多提交区间表示共现，不能归因于单一 Feature。</p>'
+    subsystem = history.get('subsystem', 'l2_cache_prefetch')
+    body += '<h3>同模块历史护栏哨兵 · ' + escape(str(subsystem)) + '</h3>'
+    sentinels = [r for r in prior.get('sentinels', []) if r.get('subsystem') == subsystem]
+    rows = [[r.get('name'), ' / '.join(str(r.get(k, 'N/A')) for k in ('platform', 'config')),
+             r.get('group_key', '')[:8], r.get('transitions'), r.get('significant_count'), r.get('negative_count'),
+             pct(r.get('mean_abs_pct'), signed=False), pct(r.get('worst_pct'))] for r in sentinels]
+    body += table(['高敏 / 易回归 workload', '平台 / 配置', '历史组', '变更样本数', '高敏次数', '回归次数', '平均绝对变化', '最差变化'], rows)
+    body += '<p class="caption">同名 workload 的不同历史组保持分开。高敏与回归标签可重叠，次数采用原始历史阈值；这些是诊断关联，重复运行噪声尚未估计。</p>'
+    body += '<h3>Top 理想空间对照 · idealkmhv3 vs kmhv3</h3>'
+    ideals = sorted(prior.get('ideal_headroom', []), key=lambda r: r.get('gap_pct') or 0, reverse=True)[:10]
+    rows = [[r.get('benchmark'), r.get('base_score'), r.get('ideal_score'), pct(r.get('gap_pct')),
+             r.get('date'), r.get('dataset')] for r in ideals]
+    body += table(['workload', 'kmhv3 评分', 'idealkmhv3 评分', '理想差距', '历史日期', '历史数据集'], rows)
+    body += '<p class="note">理想差距 = idealkmhv3 / kmhv3 − 1，来自整套理想配置；它不是 L2 模块独占、保证可达的优化空间，也不能当作 Hawkeye 的预期收益。</p>'
+    return body + original
+
+
 def overview(data, focus, history):
     rows = data['benchmarks']
     cards, links = '', ''
@@ -300,7 +369,7 @@ def overview(data, focus, history):
     hits = sum(r['matched'] is True for r in checks)
     check_rows = [[r['id'] + ' · ' + r['metric'], *[f'{r[k]:.6f}' if r.get(k) is not None else None for k in ('baseline', 'control', 'candidate')], r['expected_direction'], '命中' if r['matched'] is True else '未命中' if r['matched'] is False else 'N/A'] for r in checks]
     focus_cards = ''.join(f'<div class="card"><h3><a href="{r["page"]}">{escape(r["id"])}</a></h3><p>OFF / v1 / v2 状态、事件与 Top PC</p><a href="{r["page"]}"><img src="focus/{r["id"].replace("/", "-")}/tea.svg" alt="{escape(r["id"])} TEA 三侧预览"></a></div>' for r in focus)
-    history_html = '<section id="history"><h2>历史对比上下文</h2><p class="muted">外部传入的历史上下文，独立于本次实测结论。</p><pre>' + escape(json.dumps(history, ensure_ascii=False, indent=2)) + '</pre></section>' if history is not None else ''
+    history_html = history_section(history)
     details = [[r['benchmark'], *[percent(r[f'{a}-{b}']['speedup']) for a, b in PAIRS], f"{100*r['off-v1']['log']:+.6f}"] for r in rows]
     plots = ''.join(f'<div class="plot" data-pair="{a}-{b}" {"hidden" if i else ""}>{waterfall(rows, f"{a}-{b}")}</div>' for i, (a, b) in enumerate(PAIRS))
     body = f'''<header><div class="eyebrow">XS PAPER FLOW / HAWKEYE / MEASURED EVIDENCE</div><h1>收益与回退，一眼看清</h1><p>v2 恢复 L3 LRU 后相对 v1 改善，但仍低于 OFF。正负贡献、层级隔离预测与真实 TEA/DIP 图表组成同一条可追溯证据链。</p><nav><a href="#contribution">逐程序贡献</a><a href="#prediction">预测核对</a><a href="#focus">TEA / DIP 图解</a><a href="#artifacts">原始产物与看板</a></nav></header><div class="ribbon">{SCOPE} · 候选仅完成 29 / 145 点 · 不自动采纳</div><main><div class="cards">{cards}</div>

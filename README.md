@@ -64,3 +64,50 @@ profile 与 restorer 身份、INI 白名单、真实分母和终态。新的 bin
 全量审计的完整 run 标为 `published`；`ingest --audit ...` 提交该证据。
 
 正式实验状态和限制见 `docs/mvp_hawkeye_report.md`，持久计划见 `task_plan.md`。
+
+## 历史性能知识库（零新增仿真）
+
+独立 CLI 使用同一个只读物化库；不依赖可视化模块。生产 `node030` 只读抽取的配置在
+`data/history_sources.json`，SQLite 产物 `data/history_knowledge.sqlite` 已被 Git 忽略。
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m xs_paper_flow history build
+PYTHONPATH=src python3 -m xs_paper_flow history prior --subsystem l2_cache_prefetch
+PYTHONPATH=src python3 -m xs_paper_flow history workload --name gobmk --json
+PYTHONPATH=src python3 -m xs_paper_flow history targets --subsystem bpu --budget 29 --json
+PYTHONPATH=src python3 -m xs_paper_flow history rank-experiment \
+  --summary experiments/hawkeye/mvp_summary.json --subsystem l2_cache_prefetch --json
+```
+
+安装本包后也可使用 `xs-hist`，参数与 `history` 后的参数相同。所有查询支持 `--db`、
+`--json`、`--output`。`build` 默认复用指纹未变的生产快照，`--refresh` 强制重新只读抽取；
+本地物化库每次原子重建。`--as-of YYYY-MM-DD` 固定近六个月窗口，`--threshold-pct` 默认 1%。
+生产源持续变化时，抽取会拒绝不稳定快照；`build --offline` 可从已有稳定生产投影重建。
+
+历史按平台、配置、编译器、checkpoint 阶段、profile、公式和覆盖率分开；条件未知、
+跨多个提交和子集实验均显式标注。29-BM 保底是 benchmark 覆盖，不等于候选全点测量。
+`history_kb_report.md`、紧凑摘要和 `history_context_hawkeye.json` 写到配置的报告目录。
+
+按新想法、当前改动或快筛结果查相似 Feature：
+
+```bash
+PYTHONPATH=src python3 -m xs_paper_flow history similar --query "MBTB victim cache"
+PYTHONPATH=src python3 -m xs_paper_flow history similar --files src/cpu/o3/lsq.cc
+PYTHONPATH=src python3 -m xs_paper_flow history similar --diff /path/to/GEM5
+PYTHONPATH=src python3 -m xs_paper_flow history similar --diff-range /path/to/GEM5:HEAD~2..HEAD
+PYTHONPATH=src python3 -m xs_paper_flow history similar \
+  --perf-delta "mcf:-13.9,milc:+23.2,gobmk:-9.2" --json
+PYTHONPATH=src python3 -m xs_paper_flow history similar \
+  --summary experiments/hawkeye/mvp_summary.json --variant v1
+PYTHONPATH=src python3 -m xs_paper_flow history catalog \
+  --subsystem l2_cache_prefetch --platform GEM5 --clean-only --min-abs-delta 0.1 --limit 50
+```
+
+输入可以组合；相似检索默认返回8条，支持 `--include-mixed`。每个平台/目标提交合并为一条档案，
+优先展示干净单/小提交及主配置，各配置成绩与不同基线仍分别保留。干净结果不足时会明确补充区间背景。
+关键词使用中英文同义词和词频，文件匹配使用文件频率降权；同文件的排序附带实测幅度优先级，
+余弦指纹使用历史波动倒数加权，至少重叠3个程序，比较的是形状而非收益大小。
+
+`prior` 将干净 Feature 和区间背景分两梯队；`targets` 给出量化Top6靶点、哨兵、理想空间及其余保底点；
+`workload` 给出现状名片与去重后的干净PR拐点。`build --offline` 同时生成按模块分章的
+`feature_catalog_zh.md`。实验档案保留 `source=experiment`、`scope_kind` 和 `subset_only`，未测值不填零。

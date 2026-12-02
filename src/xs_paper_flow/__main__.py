@@ -5,14 +5,20 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import sys
 
 from . import auditor, db, diagnostics, evaluation, orchestrator, runner, schemas
 from .common import ROOT, load, save
 
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == 'history':
+        from .history_kb import main as history_main
+        return history_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
+    sub.add_parser('history', help='零仿真历史知识库；history --help 查看查询命令')
     p = sub.add_parser('init-db')
     p.add_argument('--db', type=Path, default=ROOT / 'data/performance.sqlite')
     p = sub.add_parser('query')

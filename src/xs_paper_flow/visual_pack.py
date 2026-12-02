@@ -149,31 +149,91 @@ def ci_archive(ledger, names, diagnosis, profile, output):
 
 
 def waterfall(rows, label):
-    """Additive suite-log accounting; benchmark speedups are labels, never added."""
+    """Zero-baseline diverging contribution chart (additive suite-log height, speedup labels)."""
     ordered = sorted(rows, key=lambda r: (-r[label]['log'], r['benchmark']))
-    cumulative = [0.0]
-    for row in ordered:
-        cumulative.append(cumulative[-1] + 100 * row[label]['log'])
-    low, high = min(cumulative + [0]), max(cumulative + [0])
-    span = high - low or 1
-    low, high = low - span * .18, high + span * .18
-    y = lambda v: 400 - (v - low) / (high - low) * 310
-    width = 1280
-    step = (width - 80) / (len(ordered) + 1)
-    body = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} 545" role="img" aria-label="逐程序有符号贡献瀑布图">',
-            '<rect width="100%" height="100%" fill="white"/>',
-            '<text x="25" y="28" fill="#122d43" font-family="sans-serif" font-size="18">套件 log 收益 ×100（可加） · 柱旁标注程序加速比（不可相加）</text>',
-            f'<line x1="35" x2="1255" y1="{y(0):.2f}" y2="{y(0):.2f}" stroke="#8da8ba"/>']
+    vals = [100 * row[label]['log'] for row in ordered]
+    net_log = math.fsum(vals)
+    net_speedup = math.expm1(net_log / 100.0)
+    low = min(vals + [net_log, 0.0])
+    high = max(vals + [net_log, 0.0])
+    span = max(high - low, 0.2)
+    low, high = low - span * 0.22, high + span * 0.22
+    top, bottom = 78.0, 412.0
+    left, right = 74.0, 1255.0
+    y = lambda v: bottom - (v - low) / (high - low) * (bottom - top)
+    width = 1300
+    n = len(ordered)
+    gap = 28.0
+    step = (right - left - gap - 44.0) / n
+    bar_w = step * 0.70
+    body = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} 555" role="img" aria-label="逐程序有符号贡献柱状图（0线基准，绿上红下）">',
+        '<rect width="100%" height="100%" fill="white"/>',
+        '<text x="24" y="28" fill="#122d43" font-family="sans-serif" font-size="18" font-weight="600">各程序对总分贡献（0 线基准：绿柱向上为加速，红柱向下为变慢）</text>',
+        '<text x="24" y="50" fill="#526879" font-family="sans-serif" font-size="13">纵轴：对整套 SPEC06 的可加贡献（log×100，约合百分点） · 柱端数字：该程序自身加速比 · 悬停查看精确值</text>',
+        '<g font-family="sans-serif" font-size="12" fill="#3a5468">'
+        '<rect x="940" y="16" width="12" height="12" rx="2" fill="#087e67"/><text x="957" y="27">加速</text>'
+        '<rect x="1005" y="16" width="12" height="12" rx="2" fill="#c0394b"/><text x="1022" y="27">变慢</text>'
+        '<rect x="1070" y="16" width="12" height="12" rx="2" fill="#9fb2c1"/><text x="1087" y="27">无变化</text>'
+        '<rect x="1148" y="16" width="12" height="12" rx="2" fill="#153e58"/><text x="1165" y="27">总计（净变化）</text></g>',
+    ]
+    # Clean Y-axis ticks & grid lines
+    raw_tick = span / 5.0
+    mag = 10 ** math.floor(math.log10(raw_tick))
+    tick_step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw_tick)
+    k_min = math.ceil(low / tick_step)
+    k_max = math.floor(high / tick_step)
+    for k in range(k_min, k_max + 1):
+        tv = k * tick_step
+        yy = y(tv)
+        if yy < top - 4 or yy > bottom + 4:
+            continue
+        is_zero = abs(tv) < 1e-9
+        stroke = '#47657a' if is_zero else '#e4edf3'
+        sw = '1.6' if is_zero else '1'
+        body.append(f'<line x1="{left:.1f}" x2="{right:.1f}" y1="{yy:.2f}" y2="{yy:.2f}" stroke="{stroke}" stroke-width="{sw}"/>')
+        tlabel = '0' if is_zero else f'{tv:+.2f}'.replace('-', '−')
+        body.append(f'<text x="{left-8:.1f}" y="{yy+4:.2f}" text-anchor="end" fill="#526879" font-family="sans-serif" font-size="11">{tlabel}</text>')
+    y0 = y(0.0)
     for i, row in enumerate(ordered):
-        a, b = cumulative[i:i+2]
-        x = 45 + i * step
-        color = '#087e67' if b >= a else '#c0394b'
+        val = vals[i]
+        sp = row[label]['speedup']
+        x = left + 8.0 + i * step
+        cx = x + bar_w / 2.0
+        is_zero = abs(val) < 1e-9
+        color = '#9fb2c1' if is_zero else ('#087e67' if val > 0 else '#c0394b')
         name = escape(row['benchmark'])
-        tip = escape(f"{row['benchmark']} | 程序加速 {percent(row[label]['speedup'], 4)} | log贡献×100 {100*row[label]['log']:+.6f}")
-        body.append(f'<g class="step" tabindex="0"><title>{tip}</title><rect x="{x:.2f}" y="{min(y(a),y(b)):.2f}" width="{step*.74:.2f}" height="{max(1,abs(y(a)-y(b))):.2f}" fill="{color}"/><text x="{x:.2f}" y="{min(y(a),y(b))-7:.2f}" fill="{color}" font-size="10">{percent(row[label]["speedup"],1)}</text><text transform="translate({x+8:.2f},435) rotate(55)" fill="#25485f" font-family="sans-serif" font-size="12">{name}</text></g>')
-    net = cumulative[-1]
-    x = 45 + len(ordered) * step
-    body.append(f'<rect x="{x:.2f}" y="{min(y(0),y(net)):.2f}" width="{step*.74:.2f}" height="{max(1,abs(y(0)-y(net))):.2f}" fill="#153e58"/><text x="{x-18:.2f}" y="435" font-size="12">合计</text><text x="{x-10:.2f}" y="{min(y(0),y(net))-9:.2f}" font-size="11">{net:+.4f}</text></svg>')
+        tip = escape(f"{row['benchmark']} | 程序加速 {percent(sp, 3)} | 对总分贡献(log×100) {val:+.4f}")
+        if is_zero:
+            rect_y, rect_h = y0 - 1.0, 2.0
+        else:
+            rect_y = min(y0, y(val))
+            rect_h = max(2.0, abs(y(val) - y0))
+        lbl = ''
+        if abs(sp) >= 0.0025:
+            ly = (rect_y - 6.0) if val >= 0 else (rect_y + rect_h + 13.0)
+            lbl = f'<text x="{cx:.2f}" y="{ly:.2f}" text-anchor="middle" fill="{color}" font-family="sans-serif" font-size="10" font-weight="600">{percent(sp,1)}</text>'
+        body.append(
+            f'<g class="step" tabindex="0"><title>{tip}</title>'
+            f'<rect x="{x:.2f}" y="{rect_y:.2f}" width="{bar_w:.2f}" height="{rect_h:.2f}" rx="2" fill="{color}"/>'
+            f'{lbl}'
+            f'<text transform="translate({cx+2:.2f},436) rotate(52)" fill="#25485f" font-family="sans-serif" font-size="12">{name}</text></g>'
+        )
+    sep_x = left + 8.0 + n * step + gap * 0.35
+    body.append(f'<line x1="{sep_x:.2f}" x2="{sep_x:.2f}" y1="{top:.1f}" y2="{bottom+14:.1f}" stroke="#b8cad6" stroke-dasharray="4 4"/>')
+    nx = sep_x + gap * 0.55
+    nw = max(bar_w * 1.15, 30.0)
+    ncx = nx + nw / 2.0
+    nry = min(y0, y(net_log))
+    nrh = max(2.0, abs(y(net_log) - y0))
+    nly = (nry - 8.0) if net_log >= 0 else (nry + nrh + 15.0)
+    ntip = escape(f"整套净变化 | SPEC06 {percent(net_speedup, 3)} | 净贡献(log×100) {net_log:+.4f}")
+    body.append(
+        f'<g class="step" tabindex="0"><title>{ntip}</title>'
+        f'<rect x="{nx:.2f}" y="{nry:.2f}" width="{nw:.2f}" height="{nrh:.2f}" rx="3" fill="#153e58"/>'
+        f'<text x="{ncx:.2f}" y="{nly:.2f}" text-anchor="middle" fill="#153e58" font-family="sans-serif" font-size="12" font-weight="700">{percent(net_speedup, 2)}</text>'
+        f'<text x="{ncx:.2f}" y="446" text-anchor="middle" fill="#122d43" font-family="sans-serif" font-size="13" font-weight="700">总计</text></g></svg>'
+    )
     return ''.join(body)
 
 
@@ -367,13 +427,20 @@ def overview(data, focus, history):
         links += f'<a href="xs_perf/{label}/report.html">{a.upper()} → {b.upper()} 差异报告</a>'
     checks = [r for r in data['adaptation_checks'].get('rows', []) if r.get('expected_direction')]
     hits = sum(r['matched'] is True for r in checks)
-    check_rows = [[r['id'] + ' · ' + r['metric'], *[f'{r[k]:.6f}' if r.get(k) is not None else None for k in ('baseline', 'control', 'candidate')], r['expected_direction'], '命中' if r['matched'] is True else '未命中' if r['matched'] is False else 'N/A'] for r in checks]
+    metric_labels = {
+        'cpi': '每指令周期数（CPI，越低越快）',
+        'l3_command_demand_mpki': 'L3 需求缺失率（MPKI）',
+        'tea_ST_LLC_weight_per_retired': 'TEA 等 LLC 权重（ST_LLC/指令）',
+        'dip_LDQ_slots_per_retired': 'DIP 加载队列阻塞（LDQ 槽位/指令）',
+    }
+    dir_labels = {'decrease': '预期下降', 'increase': '预期上升'}
+    check_rows = [[r['id'] + ' · ' + metric_labels.get(r['metric'], r['metric']), *[f'{r[k]:.3f}' if r.get(k) is not None else None for k in ('baseline', 'control', 'candidate')], dir_labels.get(r['expected_direction'], r['expected_direction']), '命中' if r['matched'] is True else '未命中' if r['matched'] is False else 'N/A'] for r in checks]
     focus_cards = ''.join(f'<div class="card"><h3><a href="{r["page"]}">{escape(r["id"])}</a></h3><p>OFF / v1 / v2 状态、事件与 Top PC</p><a href="{r["page"]}"><img src="focus/{r["id"].replace("/", "-")}/tea.svg" alt="{escape(r["id"])} TEA 三侧预览"></a></div>' for r in focus)
     history_html = history_section(history)
     details = [[r['benchmark'], *[percent(r[f'{a}-{b}']['speedup']) for a, b in PAIRS], f"{100*r['off-v1']['log']:+.6f}"] for r in rows]
     plots = ''.join(f'<div class="plot" data-pair="{a}-{b}" {"hidden" if i else ""}>{waterfall(rows, f"{a}-{b}")}</div>' for i, (a, b) in enumerate(PAIRS))
-    body = f'''<header><div class="eyebrow">XS PAPER FLOW / HAWKEYE / MEASURED EVIDENCE</div><h1>收益与回退，一眼看清</h1><p>v2 恢复 L3 LRU 后相对 v1 改善，但仍低于 OFF。正负贡献、层级隔离预测与真实 TEA/DIP 图表组成同一条可追溯证据链。</p><nav><a href="#contribution">逐程序贡献</a><a href="#prediction">预测核对</a><a href="#focus">TEA / DIP 图解</a><a href="#artifacts">原始产物与看板</a></nav></header><div class="ribbon">{SCOPE} · 候选仅完成 29 / 145 点 · 不自动采纳</div><main><div class="cards">{cards}</div>
-<section id="contribution"><span class="pill">29 个程序 · 正负项完整保留</span><h2>为什么有明显局部收益，整体仍然回退？</h2><p>OFF→v1 中，milc {percent(next(r for r in rows if r['benchmark']=='milc')['off-v1']['speedup'],1)}、bwaves {percent(next(r for r in rows if r['benchmark']=='bwaves')['off-v1']['speedup'],1)} 的收益，被 mcf {percent(next(r for r in rows if r['benchmark']=='mcf')['off-v1']['speedup'],1)}、gobmk {percent(next(r for r in rows if r['benchmark']=='gobmk')['off-v1']['speedup'],1)} 等回退抵消。</p><div class="controls"><label for="pair">比较</label><select id="pair"><option value="off-v1">OFF → v1</option><option value="off-v2">OFF → v2</option><option value="v1-v2">v1 → v2</option></select><span class="muted">悬停/聚焦柱条查看精确值；无脚本时仍显示 OFF→v1。</span></div><div class="scroll"><div class="waterfall">{plots}</div></div><p id="budget" class="note"></p><p class="caption">柱高 = 100×suite-log contribution，可相加；净加速 = exp(贡献之和)−1。标签为各程序加速百分比，不能直接相加。各程序按有符号贡献排序；零贡献保留。</p><details><summary>查看全部 29 程序数值</summary>{table(['程序', 'OFF→v1', 'OFF→v2', 'v1→v2', 'OFF→v1 log×100'], details)}</details></section>
+    body = f'''<header><div class="eyebrow">XS PAPER FLOW / HAWKEYE / MEASURED EVIDENCE</div><h1>收益与回退，一眼看清</h1><p>v2 恢复 L3 LRU 后相对 v1 改善，但仍低于 OFF。正负贡献、层级隔离预测与真实 TEA/DIP 图表组成同一条可追溯证据链。</p><nav><a href="#contribution">逐程序贡献</a><a href="#prediction">预测核对</a><a href="#focus">TEA / DIP 图解</a>{('<a href="#history">历史坐标系</a>' if history_html else '')}<a href="#artifacts">原始产物与看板</a></nav></header><div class="ribbon">{SCOPE} · 候选仅完成 29 / 145 点 · 不自动采纳</div><main><div class="cards">{cards}</div>
+<section id="contribution"><span class="pill">29 个程序 · 正负项完整保留</span><h2>为什么有明显局部收益，整体仍然回退？</h2><p>OFF→v1 中，milc {percent(next(r for r in rows if r['benchmark']=='milc')['off-v1']['speedup'],1)}、bwaves {percent(next(r for r in rows if r['benchmark']=='bwaves')['off-v1']['speedup'],1)} 的收益，被 mcf {percent(next(r for r in rows if r['benchmark']=='mcf')['off-v1']['speedup'],1)}、gobmk {percent(next(r for r in rows if r['benchmark']=='gobmk')['off-v1']['speedup'],1)} 等回退抵消。</p><div class="controls"><label for="pair">比较</label><select id="pair"><option value="off-v1">OFF → v1</option><option value="off-v2">OFF → v2</option><option value="v1-v2">v1 → v2</option></select><span class="muted">悬停/聚焦柱条查看精确值；无脚本时仍显示 OFF→v1。</span></div><div class="scroll"><div class="waterfall">{plots}</div></div><p id="budget" class="note"></p><p class="caption">所有程序柱均从 0 线出发（绿柱向上为加速，红柱向下为变慢，灰线为无变化），右侧“总计”柱为全部 29 个程序对冲后的整套 SPEC06 净变化；仅幅度 ≥0.25% 的柱直接标数字，悬停任意柱可看精确值。</p><details><summary>查看全部 29 程序数值</summary>{table(['程序', 'OFF→v1', 'OFF→v2', 'v1→v2', 'OFF→v1 log×100'], details)}</details></section>
 <section id="prediction"><span class="pill">v1 → v2 · {hits}/{len(checks)} 命中</span><h2>层级隔离后的预测核对</h2><p>v1：四个 L2 slice 与 L3 使用 Hawkeye。v2：仅四个 L2 slice 使用 Hawkeye，L3 恢复 LRU；12 位 PC 索引及其余控制保持一致。mcf 的四个定向预测均有实测依据。</p>{table(['切片 / 指标', 'OFF', 'v1 控制', 'v2 候选', '预测方向', '核对'], check_rows)}<p class="note">L3 MPKI 是命令分类 demand miss / 实际退休指令 ×1000。ST_LLC 为样本权重/退休指令，LDQ 为槽位/退休指令，均不等于物理停顿周期。联合方向命中支持这次适配；缺 PC / 预取污染的精确因果仍未证明。gobmk 的前端与 Drained 代价持续。</p></section>
 <section id="focus"><h2>从现象下钻到瓶颈与 PC</h2><p class="muted">图表由 xs-perf 的 plot_tea / analyze_dip / plot_dip 直接读取真实输出生成。TEA PC×状态为 N/A（原始 CSV 无 state 列）；总体 PC 热点可用。</p><div class="grid">{focus_cards}</div></section>
 <section id="artifacts"><h2>原始可视化产物与安全看板对接</h2><div class="links">{links}<a href="narrative/index.html">五段连续叙事报告</a><a href="dashboard.html">内部看板启动与协议说明</a><a href="evidence/mvp_summary.json">原始 mvp_summary.json</a><a href="manifest.json">来源与哈希清单</a><a href="offline_audit.json">离线链接检查</a></div><p class="muted">本目录不依赖 CDN、fetch 或运行服务；Windows 解压/复制整个目录后双击 index.html。看板独立预览复用现有前端，默认 127.0.0.1:18062；不改生产服务。</p></section>{history_html}<section><h2>证据范围</h2><p>OFF 有 145 点；v1、v2 各 29 点。这里比较同一已测点集，覆盖 29 个 benchmark，不能替代候选完整 145 点签核。TEA/DIP 为不同采样记账，事件/原因位允许重叠。物理面积、功耗、时序与完整 PPA 为 N/A。</p><p>所有指标绑定已落盘 summary、diagnosis 与原始 stats 哈希；本次仅进行离线解析和绘图，新增仿真 0，编译 0。</p></section></main>'''

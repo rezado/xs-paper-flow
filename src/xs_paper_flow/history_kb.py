@@ -27,28 +27,10 @@ BENCHMARKS = ('perlbench bzip2 gcc mcf gobmk hmmer sjeng libquantum h264ref '
 INT = set(BENCHMARKS[:12])
 SUBSYSTEMS = ('bpu', 'frontend', 'decode_rename_dispatch', 'issue_scheduler',
               'lsu', 'l2_cache_prefetch', 'l3_cache', 'tlb_ptw', 'config_param',
-              'exec_units', 'sim_or_ci_infra', 'other', 'l1_cache_prefetch', 'memory_system')
+              'exec_units', 'sim_or_ci_infra', 'other', 'l1_cache_prefetch', 'memory_system', 'cache_core')
 ALIASES = {'l1d_dtlb_ptw': 'tlb_ptw', 'branch_predictor': 'bpu', 'frontend_fetch': 'frontend',
            'ooo_rob_recovery': 'issue_scheduler', 'l1_prefetch': 'l1_cache_prefetch',
            'l3_noc_dram': 'memory_system'}
-# Refinement of Dashboard commit_ipc_trend/change_labels.py LABEL_RULES.
-# Keep every matched subsystem; a primary label is only a navigation aid.
-RULES = {
-    'bpu': ('bpu', 'btb', 'tage', 'branchpred', 'branch_pred', 'ras.', 'commonhr'),
-    'frontend': ('frontend', 'front_end', 'fetch', 'ifu', 'icache', 'ibuffer', 'ftq', 'predecode', 'predeocde'),
-    'decode_rename_dispatch': ('decode', 'rename', 'dispatch', 'busytable', 'freelist', 'rat.scala'),
-    'issue_scheduler': ('issue', 'scheduler', 'reservation', 'rob', 'wakeup', 'crob'),
-    'lsu': ('lsu', 'lsq', 'loadqueue', 'load_queue', 'storequeue', 'store_queue',
-            'loadunit', 'storeunit', 'sbuffer', 'replay', 'memoryorder', 'ordering', 'vsq'),
-    'l2_cache_prefetch': ('prefetch', 'stride', 'stream', 'coupledl2', 'l2', 'mshr', 'missqueue', 'hawkeye', 'drrip', 'rrip', 'dcache'),
-    'l3_cache': ('l3', 'llc', 'huancun'),
-    'tlb_ptw': ('tlb', 'ptw', 'pagetable', 'page_table', 'translation', 'mmu'),
-    'config_param': ('config', 'param'),
-    'exec_units': ('exu', 'fpu', 'vfmac', 'vector', 'alu', 'fdiv', 'vcvt', 'rvv'),
-    'sim_or_ci_infra': ('.github/', 'difftest', 'ci(', 'ci:', 'misc:', 'util/', 'build', 'stats:', 'profiling', 'sim:'),
-    'l1_cache_prefetch': ('l1', 'dcache'),
-    'memory_system': ('dram', 'noc', 'memorycontroller'),
-}
 SCHEMA = """
 PRAGMA foreign_keys=ON;
 CREATE TABLE kb_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -138,20 +120,8 @@ def window(as_of=None):
 
 
 def classify(paths, title):
-    hits = defaultdict(int)
-    for text, weight in [(p.lower(), 1) for p in paths] + [(title.lower(), 3)]:
-        for subsystem, tokens in RULES.items():
-            if any(token in text for token in tokens):
-                hits[subsystem] += weight
-    primary = max(hits, key=lambda k: (hits[k], -SUBSYSTEMS.index(k))) if hits else 'other'
-    labels = sorted(hits, key=SUBSYSTEMS.index) or ['other']
-    text = title.lower()
-    kind = next((v for k, v in [('revert', 'revert'), ('fix', 'bugfix'), ('perf', 'policy_tuning'),
-                               ('timing', 'timing'), ('feat', 'mechanism_impl'),
-                               ('refactor', 'infra_refactor'), ('config', 'config_tuning'),
-                               ('chore', 'infra_refactor'), ('ci', 'sim_or_ci_infra')]
-                 if k in text), 'mixed')
-    return primary, labels, kind
+    from .feature_db import classify as classify_feature
+    return classify_feature(paths, title)
 
 
 def revision_range(base, target, commits):
@@ -655,6 +625,8 @@ def materialize(path, snapshot, as_of=None, threshold=1.0):
         transitions(c, runs, commits, curated)
         if snapshot.get('experiment_summary'):
             experiment_transitions(c, snapshot['experiment_summary'])
+        from . import feature_db
+        feature_db.build(c, snapshot)
         headroom(c, runs)
         sensitivity(c, since, as_of, threshold)
         for subsystem in SUBSYSTEMS:
@@ -672,7 +644,8 @@ def materialize(path, snapshot, as_of=None, threshold=1.0):
         summary = dict(database=str(path), since=since, as_of=as_of, simulation_count=0,
             counts={table: c.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0] for table in
                 ('data_sources', 'history_runs', 'feature_transitions', 'workload_history',
-                 'transition_workloads', 'workload_sensitivity', 'ideal_headroom', 'subsystem_pitfalls')})
+                 'transition_workloads', 'workload_sensitivity', 'ideal_headroom', 'subsystem_pitfalls',
+                 'feature_catalog', 'feature_evidence')})
     staging.replace(path)
     summary['bytes'] = path.stat().st_size
     return summary
@@ -696,6 +669,8 @@ def prior(c, subsystem):
         for f in json.loads(source['coverage_json']).get('features', []):
             if f['primary_subsystem'] == subsystem and f['feature_key'] not in measured_features:
                 result['features_without_measured_transition'].append(f)
+    from .feature_db import prior_context
+    result.update(prior_context(c, subsystem))
     return result
 
 
@@ -707,16 +682,13 @@ def workload(c, name):
                  'JOIN history_runs r USING(run_id) WHERE (h.name=? OR h.benchmark=?) '
                  'AND r.date BETWEEN ? AND ? ORDER BY r.group_key,r.date,r.run_id',
                  (name, name, meta['since'], meta['as_of']))
-    turns = rows(c, 'SELECT t.transition_id,t.platform,t.config,t.group_key,t.date,t.title,t.base_commit,'
-                 't.target_commit,t.scope_kind,t.subset_only,t.comparability_status,t.relation,t.commit_count,'
-                 't.primary_subsystem,t.subsystems_json,t.commits_json,t.evidence_json,m.* FROM transition_workloads m '
-                 'JOIN feature_transitions t USING(transition_id) WHERE (m.name=? OR m.benchmark=?) '
-                 'AND t.date BETWEEN ? AND ? AND m.level!=? ORDER BY ABS(m.delta_pct) DESC',
-                 (name, name, meta['since'], meta['as_of'], 'suite'))
     sensitive = rows(c, 'SELECT * FROM workload_sensitivity WHERE name=? OR benchmark=? '
                       'ORDER BY significant_count DESC,mean_abs_pct DESC', (name, name))
+    from .feature_db import workload_context
+    context = workload_context(c, name)
     return dict(name=name, since=meta['since'], as_of=meta['as_of'], points=points,
-                turning_points=[_decoded(r) for r in turns[:30]], sensitivity=sensitive,
+                **context,
+                sensitivity=sensitive,
                 ideal_headroom=[r for r in latest_gaps(c) if r['benchmark'] == benchmark(name)],
                 note='趋势按 group_key/metric 分开；转折关联整个提交区间，不证明标题 PR 的因果效果。')
 
@@ -724,23 +696,14 @@ def workload(c, name):
 def targets(c, subsystem, budget=29):
     if budget < len(BENCHMARKS):
         raise ValueError('29-BM 全覆盖要求 budget >= 29')
+    from .feature_db import target_layers
+    result = target_layers(c, subsystem)
     stats = sentinel_rows(c, subsystem)
-    gaps = {r['benchmark']: r for r in latest_gaps(c)}
-    result = []
-    for bm in BENCHMARKS:
-        samples = [r for r in stats if r['benchmark'] == bm]
-        high = max(samples, key=lambda r: (r['significant_count'], r['mean_abs_pct']), default=None)
-        guard = max(samples, key=lambda r: (r['negative_count'], -r['worst_pct']), default=None)
-        result.append(dict(benchmark=bm, selection_unit='benchmark',
-             historical_high_sensitivity=bool(high and high['significant_count']),
-             historical_regression_sentinel=bool(guard and guard['negative_count']),
-             sensitivity_evidence=high, guardrail_evidence=guard, ideal_headroom=gaps.get(bm),
-             coverage='mandatory_29_benchmark_floor'))
     extras = []
     for r in stats:
         if r['level'] == 'workload' and r['name'] not in BENCHMARKS and r['name'] not in [e['name'] for e in extras]:
             extras.append(r)
-    return dict(subsystem=subsystem, budget=budget, benchmark_count=len(result), targets=result,
+    return dict(subsystem=subsystem, budget=budget, benchmark_count=len(result['targets']), **result,
                 extra_workloads=extras[:max(0, budget-29)],
                 note='预算单位为 benchmark / 追加 workload；不是切片数。高敏、回归标签可重叠；仍须执行正式点集审核。')
 
@@ -791,6 +754,8 @@ def _save(path, value):
 def export_report(c, directory, config, build):
     """Compact data contract plus a factual Chinese Markdown report; no visuals."""
     directory.mkdir(parents=True, exist_ok=True)
+    from .feature_db import export_manual
+    export_manual(c, directory)
     since, as_of = build['since'], build['as_of']
     cases = eligible(c, since, as_of)
     sources = [_decoded(r) for r in rows(c, 'SELECT * FROM data_sources ORDER BY source_path')]
@@ -961,6 +926,9 @@ def export_report(c, directory, config, build):
 
 
 def render(result, command):
+    from . import feature_db
+    if command in ('similar', 'catalog'):
+        return feature_db.render(result, command)
     def pct(v):
         return '未知' if v is None else f'{v:+.3f}%'
     lines = [f'香山历史知识库 · {command}', '─' * 68]
@@ -970,10 +938,18 @@ def render(result, command):
         lines += [f'  {k}: {v:,}' for k, v in result['counts'].items()]
     elif command == 'prior':
         lines.append(f'子系统：{result["subsystem"]}；窗口 {result["since"]} 至 {result["as_of"]}')
+        lines.append('第一梯队 · 干净单/小提交 Feature（核心参考）')
         for key, label in [('wins', '历史收益'), ('regressions', '历史踩坑')]:
             lines.append(label + '：')
-            lines += [f'  {t["platform"]} {pct(t["delta_spec06_pct"]):>10} {t["date"]} '
-                      f'{t["title"]} [{t["comparability_status"]}]' for t in result[key]] or ['  无可用证据']
+            for f in result['clean_features'][key]:
+                lines += feature_db.feature_lines(f)
+            if not result['clean_features'][key]:
+                lines.append('  无可用证据')
+        lines.append('第二梯队 · 多提交大区间背景（仅作趋势参考）')
+        for f in result['mixed_background']['features']:
+            r = f['primary_result']
+            lines.append(f'  {f["platform"]} {pct(r["delta_spec06_pct"])} {f["title"]}；'
+                         f'{r["commit_count"]} commits；不可归因给单一 PR')
         lines.append('护栏哨兵：')
         lines += [f'  {r["platform"]} {r["name"]:20} 回退 {r["negative_count"]}/{r["transitions"]}；'
                   f'平均绝对变化 {r["mean_abs_pct"]:.2f}% [{r["group_key"][:8]}]' for r in result['sentinels'][:8]]
@@ -986,14 +962,38 @@ def render(result, command):
         lines.append(result['notes'])
     elif command == 'targets':
         lines.append(f'子系统 {result["subsystem"]}；29-BM 全覆盖；预算 {result["budget"]}')
-        for r in result['targets']:
-            labels = ('历史高敏靶点 ' if r['historical_high_sensitivity'] else '') + ('历史易回归哨兵' if r['historical_regression_sentinel'] else '')
-            lines.append(f'  {r["benchmark"]:18} {labels or "历史证据不足，保底覆盖"}')
+        for key,label in [('core_sensitive','① 核心高敏靶点 Top 6'),('regression_sentinels','② 高危回归哨兵 Top 6'),
+                          ('ideal_opportunities','③ 理想空间重点 Top 6'),('remaining_coverage','④ 其余保底覆盖点')]:
+            lines.append(label+'：')
+            for r in result['layers'][key]:
+                if key=='ideal_opportunities':
+                    text = f'理想差距 {pct(r["ideal_headroom"]["gap_pct"])}；{r["ideal_headroom"]["date"]}'
+                elif key=='remaining_coverage':
+                    text = '保底覆盖'
+                else:
+                    s = r['sensitivity_evidence'] if key=='core_sensitive' else r['guardrail_evidence']
+                    text = (f'{s["platform"]}/{s["config"]}，均绝对波动 {s["mean_abs_pct"]:.2f}%，'
+                            f'高敏率 {s["sensitivity_rate"]:.0%}，回归率 {s["regression_rate"]:.0%}，'
+                            f'最差 {pct(s["worst_pct"])}，n={s["transitions"]}' +
+                            ('（小样本）' if s['reliability']=='low_sample' else ''))
+                lines.append(f'  {r["benchmark"]:16} {text}')
+        lines.append('Top6角色可重叠；全部29个BM仍保底覆盖。'+result['ranking'])
         lines.append(result['note'])
     elif command == 'workload':
         lines.append(f'{result["name"]}；窗口 {result["since"]} 至 {result["as_of"]}；历史点 {len(result["points"]):,}')
-        lines += [f'  {t["date"]} {t["platform"]} {t["name"]} {pct(t["delta_pct"]):>10} '
-                  f'{t["title"]} [{t["comparability_status"]}]' for t in result['turning_points'][:12]]
+        card = result['current_card']
+        lines.append(f'现状名片（{card["date"] or "未知日期"}）：kmhv3={card["kmhv3_score"]}，'
+                     f'idealkmhv3={card["idealkmhv3_score"]}，理想空间={pct(card["ideal_gap_pct"])}')
+        lines.append(f'近半年同组总涨跌 {pct(card["same_group_change_pct"])}；'
+                     f'{card["same_group_first_date"]} → {card["same_group_last_date"]}')
+        lines.append('干净单/小提交引发的显著涨跌 PR：')
+        lines += [f'  {t["date"]} {t["platform"]} {pct(t["delta_pct"])} {t["title"]} '
+                  f'[{t["granularity"]}; {t["comparability_status"]}{"; 子集" if t["subset_only"] else ""}]'
+                  for t in result['clean_turning_points'][:12]]
+        lines.append('其他去重历史拐点：')
+        lines += [f'  {t["date"]} {t["platform"]} {pct(t["delta_pct"])} {t["title"]} '
+                  f'[{t["granularity"]}{"; 子集" if t["subset_only"] else ""}]'
+                  for t in result['turning_points'] if t['granularity'] not in ('clean_single','clean_small')][:5]
         lines.append('敏感模块：')
         lines += [f'  {r["subsystem"]:24} {r["platform"]} {r["name"]} '
                   f'{r["significant_count"]}/{r["transitions"]} 次超过 {r["threshold_pct"]}% '
@@ -1010,7 +1010,7 @@ def render(result, command):
 def main(argv=None):
     parser = argparse.ArgumentParser(description='零仿真香山历史知识库')
     sub = parser.add_subparsers(dest='command', required=True)
-    for command in ('build', 'prior', 'workload', 'targets', 'rank-experiment'):
+    for command in ('build', 'prior', 'workload', 'targets', 'rank-experiment', 'similar', 'catalog'):
         p = sub.add_parser(command)
         p.add_argument('--db', type=Path, default=ROOT / 'data/history_knowledge.sqlite')
         p.add_argument('--json', action='store_true')
@@ -1030,6 +1030,22 @@ def main(argv=None):
             p.add_argument('--budget', type=int, default=29)
         if command == 'rank-experiment':
             p.add_argument('--summary', type=Path, required=True)
+        if command == 'similar':
+            p.add_argument('--query')
+            p.add_argument('--files', nargs='+', default=[])
+            p.add_argument('--diff', type=Path)
+            p.add_argument('--diff-range')
+            p.add_argument('--perf-delta')
+            p.add_argument('--summary', type=Path)
+            p.add_argument('--variant', choices=('v1','v2'))
+            p.add_argument('--top', type=int, default=8)
+            p.add_argument('--include-mixed', action='store_true')
+        if command == 'catalog':
+            p.add_argument('--subsystem', choices=SUBSYSTEMS)
+            p.add_argument('--platform', choices=('RTL','GEM5'))
+            p.add_argument('--clean-only', action='store_true')
+            p.add_argument('--min-abs-delta', type=float, default=.1)
+            p.add_argument('--limit', type=int, default=50)
     args = parser.parse_args(argv)
     try:
         if args.command == 'build':
@@ -1052,6 +1068,14 @@ def main(argv=None):
                     result = workload(c, args.name)
                 elif args.command == 'targets':
                     result = targets(c, args.subsystem, args.budget)
+                elif args.command == 'similar':
+                    from .feature_db import similar
+                    result = similar(c, query=args.query, files=args.files, diff=args.diff, diff_range=args.diff_range,
+                        perf_delta=args.perf_delta, summary=args.summary, variant=args.variant,
+                        top=args.top, include_mixed=args.include_mixed)
+                elif args.command == 'catalog':
+                    from .feature_db import catalog
+                    result = catalog(c,args.subsystem,args.platform,args.clean_only,args.min_abs_delta,args.limit)
                 else:
                     result = rank_experiment(c, json.loads(args.summary.read_text()), args.subsystem)
                     if args.output is None:

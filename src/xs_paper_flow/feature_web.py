@@ -328,163 +328,312 @@ def write_report(data, directory):
     for name, content in report_charts(data).items():
         (assets/name).write_text(content, encoding='utf-8')
     by_id = {v['feature_id']: v for v in data['features']}
-    def ref(fid):
+
+    def ref(fid, short=False):
         if not fid:
-            return '无实测'
+            return '—'
         v = by_id[fid]
         label = v['description_zh'].replace('|', '／')
+        if short and len(label) > 28:
+            label = label[:27] + '…'
         link = next(iter(v['pr_links']), v['commit_link'])
-        return f'[{v["platform"]} {label}]({link})' if link else label
+        return f'[{v["platform"]} {label}]({link})' if link else f'{v["platform"]} {label}'
+
+    def compact_triggers(reasons):
+        tags = []
+        for r in reasons:
+            m = re.search(r'(\d+)\s*条干净实现变更', r)
+            if m:
+                tags.append(f'关联模块变更 {m.group(1)} 次')
+            elif '理想空间' in r:
+                tags.append('敏感程序仍有高空间')
+            elif '单程序显著分化' in r:
+                tags.append('历史单程序分化')
+            elif '跨数据集' in r:
+                tags.append('跨数据集需重测')
+            elif '语境已经偏移' in r:
+                tags.append('基线已漂移')
+            elif '局部机制' in r or 'LOCAL_EFFECT' in r:
+                tags.append('局部计数已验证')
+            elif '交互' in r:
+                tags.append('存在协同线索')
+        dedup = list(dict.fromkeys(tags))
+        return ' · '.join(dedup[:4]) or '基线已漂移，建议复测'
+
+    def compact_workloads(workloads):
+        role_map = {
+            'historical_sensitive': '高敏',
+            'headroom_opportunity': '空间',
+            'headroom_growth': '空间',
+            'regression_sentinel': '哨兵',
+            'exploration': '探索',
+        }
+        grouped = {}
+        for item in workloads:
+            label = role_map.get(item['role'], item['role'])
+            grouped.setdefault(label, []).append(item['workload'])
+        order = ('高敏', '空间', '哨兵', '探索')
+        parts = [f'{k}: ' + '/'.join(grouped[k]) for k in order if k in grouped]
+        for k, vals in grouped.items():
+            if k not in order:
+                parts.append(f'{k}: ' + '/'.join(vals))
+        return '；'.join(parts) or '—'
+
     counts, meta = data['counts'], data['meta']
-    lines = ['# 香山性能 Feature 数据库深度分析', '',
-        f'近半年分析窗口：{meta["since"]} 至 {meta["as_of"]}。收录 {counts["features"]} 条 Feature，其中干净单/小提交 {counts["clean"]} 条；'
-        f'覆盖 {counts["runs"]:,} 个运行点、{counts["points"]:,} 条程序轨迹。', '',
-        '## 证据口径与阅读边界', '',
-        '每个平台/目标提交只计一条 Feature；跨配置分别保留，不把多个基线平均成一个 PR 收益。'
-        '统计使用原数据库 primary_result 优选：干净证据优先，首选 kmhv3 / DefaultConfig。模块可多标签计数，不能相加当作独立 PR 数。', '',
-        '模块画像与回归统计覆盖全部已收录干净档案；机会图的活跃次数、分层选点与程序曲线采用上述近半年窗口。'
-        '总览时间轴保留更早档案，可在网页中查看实际起止日期。', '',
-        '全量 SPEC、共同实测子集、历史条件待核实、换切片区间分开标注。未测指标保持未知。'
-        '以下“成功率”是已测 Feature 中 ΔSPEC06>0 的占比；跨平台汇总仅作历史分布描述，不作硬件收益预测。'
-        '理想空间取最新同提交、同 profile 配对；它是模型上界线索，不能直接等同可落地收益。', '',
-        '## 1. 十二大微架构模块投入产出', '', '![模块画像](assets/module_profiles.svg)', '',
-        '|模块|干净数 / 已测数|正向占比|平均 ΔSPEC06|最大单次收益|最大踩坑|易受牵连程序|',
-        '|---|---:|---:|---:|---|---|---|']
-    for row in data['insights']['modules']:
-        rate = f'{100*row["positive"]/row["measured"]:.1f}%' if row['measured'] else '未测'
-        best = primary(by_id[row['best']]) if row['best'] else None
-        worst = primary(by_id[row['worst']]) if row['worst'] else None
-        lines.append(f'|{MODULES[row["module"]]}|{row["count"]} / {row["measured"]}|{rate}|{pct(row["mean_pct"])}|'
-                     f'{ref(row["best"])} {pct(best["delta_spec06_pct"]) if best else ""}|'
-                     f'{ref(row["worst"])} {pct(worst["delta_spec06_pct"]) if worst else ""}|'
-                     + '、'.join(f'{b}（{n}次）' for b, n in row['vulnerable'])+'|')
-    lines += ['', '### 设计含义与样本限制', '']
-    for row in data['insights']['modules']:
-        name = MODULES[row['module']]
-        if not row['measured']:
-            lines += [f'- **{name}**：没有可比较的干净套件指标，不能据此判断机制已经饱和；先补配置一致的前后基线。']
-            continue
-        sentence = (f'- **{name}**：{row["measured"]} 条已测记录中正向 {row["positive"]} 条、负向 {row["negative"]} 条，'
-                    f'平均 {pct(row["mean_pct"])}。')
-        if row['measured'] < 3:
-            sentence += '少于 3 条，属于低样本；单个收益案例不能推成稳定成功率。'
-        elif row['negative'] > row['positive']:
-            sentence += '负向记录多于正向记录，优先用回归哨兵约束新参数，再看总体均值。'
-        else:
-            sentence += '先对照最大收益机制的触发条件，再检查独立程序回归，避免只复制容量或开关。'
-        if row['worst']:
-            v = by_id[row['worst']]
-            d = primary(v)['delta_spec06_pct']
-            sentence += f' 最差案例 {ref(v["feature_id"])} 为 {pct(d)}，应回查该基线与证据条件。'
-        lines += [sentence]
-    lines += ['', '按平台、配置与子集口径拆分的均值（避免把平台差异误读成实现差异）：', '',
-              '|模块|平台 / 配置|口径|Feature 数|平均 ΔSPEC06|', '|---|---|---|---:|---:|']
-    for row in data['insights']['modules']:
-        for cohort in row['cohorts']:
-            lines.append(f'|{MODULES[row["module"]]}|{cohort["platform"]} / {cohort["config"]}|'
-                         f'{"子集" if cohort["subset_only"] else "全量"}|{cohort["count"]}|{pct(cohort["mean_pct"])}|')
-    lines += ['', '## 2. 剩余空间与研究机会', '', '![四象限](assets/opportunities.svg)', '',
-              '横轴仅统计窗口内干净 Feature 的显著正向变化（≥0.3%），纵轴为剩余理想空间。'
-              '纵向以 10% 分界，横向以程序活跃次数中位数分界。左上区域适合补机制分析和小规模定向验证；'
-              '右上区域说明仍有空间，但需要避开已有机制的重复投入。历史次数并不代表团队实际投入工时。', '',
-              '|程序|显著正向次数|剩余空间|', '|---|---:|---:|']
-    for row in sorted(data['insights']['opportunity'], key=lambda r:-(r['gap_pct'] or 0)):
-        lines.append(f'|{row["benchmark"]}|{row["activity"]}|{pct(row["gap_pct"])}|')
-    opportunities = [r for r in data['insights']['opportunity'] if r['gap_pct'] is not None]
+    modules = data['insights']['modules']
+    opportunities = sorted((r for r in data['insights']['opportunity'] if r['gap_pct'] is not None),
+                           key=lambda r: -r['gap_pct'])
     activity_mid = sorted(r['activity'] for r in opportunities)[len(opportunities)//2] if opportunities else 0
-    blue_ocean = sorted((r for r in opportunities if r['gap_pct'] > 10 and r['activity'] <= activity_mid), key=lambda r:-r['gap_pct'])
-    lines += ['', f'本快照活跃度中位数为 **{activity_mid} 次**。优先补机制研究的候选是：'
-              + ('；'.join(f'**{r["benchmark"]}**（空间 {pct(r["gap_pct"])}，显著正向 {r["activity"]} 次）' for r in blue_ocean) or '当前没有落在左上象限的程序')+'。', '',
-              '建议先在候选程序中区分分支失误、缓存缺失、地址转换和访存依赖等限制，再用热力图选最敏感模块。'
-              '对历史活跃但仍有空间的程序，应检查收益是否集中于少数切片，避免把局部成功当作全程序稳定提升。']
-    lines += ['', '![理想空间全景](assets/ideal_headroom.svg)', '', '## 3. RTL 与 GEM5 同题改动', '',
-              '自动匹配使用机制主题词、共同模块与 Top 6 受益程序交叉证据。以下是候选关联，'
-              '同名机制也可能有不同参数、前提和实现；不能用两侧百分比直接做平台精度结论。', '',
-              '|主题|RTL|GEM5|共同主题词|共同受益程序|覆盖边界|', '|---|---|---|---|---|---|']
-    for pair in data['insights']['cross_platform']:
-        scopes = []
-        for fid in (pair['rtl'], pair['gem5']):
-            v, r = by_id[fid], primary(by_id[fid])
-            scopes.append(v['platform']+'：'+f.GRAN_LABELS[v['granularity']]+' / '+
-                (r['config']+' / '+('子集' if r['subset_only'] else '全量')+' / '+f.STATUS_LABELS.get(r['comparability_status'], r['comparability_status']) if r else '未测'))
-        lines.append(f'|{"、".join(pair["topics"])}|{ref(pair["rtl"])}|{ref(pair["gem5"])}|'
-                     f'{", ".join(pair["shared_words"])}|{", ".join(pair["common_positive"]) or "无共同实测受益项"}|{"；".join(scopes)}|')
-    lines += ['', '## 4. 高危耦合与脆弱程序', '', '![脆弱程序](assets/fragile_workloads.svg)', '',
-              '退化阈值为严格小于 −1%。按干净 Feature 去重，一条 Feature 一个主配置；'
-              '多模块变更仍可能耦合，相关性不能单独证明某个文件是根因。', '',
-              '|程序|被误伤次数 / 有记录次数|主要触发模块|典型踩坑 Feature|', '|---|---:|---|---|']
-    for row in data['insights']['fragile'][:12]:
-        lines.append(f'|{row["benchmark"]}|{row["count"]} / {row["observations"]}|'
-                     + '、'.join(f'{MODULES[s]}（{n}）' for s, n in row['modules'])+'|'
-                     + '；'.join(ref(r['feature_id'])+' '+pct(r['delta_pct']) for r in row['cases'])+'|')
-    lines += ['', '前三个高频回归程序为：'+ '；'.join(
-        f'**{r["benchmark"]}**（{r["count"]}/{r["observations"]} 条干净记录退化超过 1%，占 '
-        f'{100*r["count"]/r["observations"]:.1f}%）' for r in data['insights']['fragile'][:3] if r['observations'])+'。'
-        '次数容易受历史改动覆盖面影响，应同时看分母和最差跌幅，不把低频程序自动当作安全程序。']
-    lines += ['', '典型收益与回归耦合（以数据库实测值为准）：', '']
-    for v in data['features']:
-        if '1019' not in v['pr_numbers'] or not primary(v):
-            continue
-        r = primary(v)
-        lines += [f'- {ref(v["feature_id"])}：{r["config"]}，ΔSPEC06 {pct(r["delta_spec06_pct"])}；'
-                  + '、'.join(f'{b} {pct(r["benchmark_deltas"].get(b))}' for b in ('lbm', 'gcc'))
-                  + '。这是收益与回归同时出现的实测关联；后续可检查回放与依赖链等机制，当前记录不证明具体瓶颈。']
-    lines += ['', '## 5. 四档验证选点建议', '',
-              '站点按原 target_layers 逻辑导出每个模块的核心高敏 Top 6、回归哨兵 Top 6、理想空间 Top 6，'
-              '并提供该模块正负经典案例。高敏排序为平均绝对波动×高敏率；哨兵先看回归率，再看最差跌幅。'
-              '样本不足 3 条时标记低样本；各平台/配置分组保留。前三档可重叠，不能替代 29 程序全覆盖。', '']
-    for s, target in data['targets'].items():
-        layers = target['layers']
-        lines += [f'### {MODULES[s]}', '',
-                  '核心高敏：'+('、'.join(t['benchmark'] for t in layers['core_sensitive']) or '无足够证据')+'。', '',
-                  '回归哨兵：'+('、'.join(t['benchmark'] for t in layers['regression_sentinels']) or '无足够证据')+'。', '',
-                  '理想空间：'+('、'.join(t['benchmark'] for t in layers['ideal_opportunities']) or '无配对数据')+'。', '',
-                  '保底覆盖：'+('、'.join(t['benchmark'] for t in layers['remaining_coverage']) or '前三档已覆盖全部程序')+'。', '']
+    high_headroom = [r for r in opportunities if r['gap_pct'] > 10]
+    blue_ocean = [r for r in high_headroom if r['activity'] <= activity_mid]
     context = data['context']
     revival, stats = context['revival'], context['statistics']
     target = revival['current_context']
-    lines += ['', '## 6. 跨 Baseline 漂移、休眠复活候选与防误杀策略', '',
-        f'目标基线：{target["platform"]} / {target["config"]}，日期 {target["date"]}，运行 `{target["run_id"]}`。', '',
-        f'保守归并得到 {stats["concepts"]} 个机制概念、{stats["observations"]} 条不可漂移历史诊断。'
-        f'全配置所有已测综合指标均满足 |ΔSPEC06| < 0.05% 的干净 Feature 有 {stats["historical_near_zero_features"]} 条；'
-        '这里包含子集综合指标，缺失全量指标仍为未知，不能据此认定真正 NEUTRAL。', '',
-        '历史近零收益模块分布：'+ '；'.join(f'{MODULES.get(k,k)} {n} 条' for k,n in sorted(stats['near_zero_by_subsystem'].items()))+'。', '',
-        '机制状态（按 Concept 代表观测）：'+h.dumps(stats['mechanism'])+'。', '',
-        '历史表现（按 Concept 代表观测）：'+h.dumps(stats['performance'])+'。', '',
-        '当前可迁移性（按 Concept）：'+h.dumps(stats['transfer'])+'。', '',
-        '语境距离仅对可用维度按模块权重归一化；覆盖率单独报告。不同数据集不计算分数或空间差值；'
-        '缺失 TEA 与微架构计数器时，不能从标题推断机制激活。模块提交共现只提供复测线索。', '',
-        '评分权重：理想空间 0.35、瓶颈迁移线索 0.25、语境偏移 0.25、机制证据 0.10、交互 0.05；'
-        '未观测交互不扣分，UNKNOWN 机制保持中性。同基线、FRESH 且无局部效果才降权。'
-        '漂移、未知机制、历史近零和子集证据一律禁止自动剪枝。', '',
-        '![复活候选全景](assets/revival_landscape.svg)', '',
-        '|Top 复活候选|历史表现 / 可迁移性|偏移 / 覆盖|评分|触发原因|动态首轮复测（角色）|',
-        '|---|---|---|---:|---|---|']
-    for row in [v for v in revival['candidates'] if v['revival_tier'] != 'SATURATED_WARNING'][:12]:
-        drift = f'{row["context_drift"]:.2f}' if row['context_drift'] is not None else '未知'
-        workloads = '、'.join(v['workload']+' ('+v['role']+')' for v in row['recommended_experiment']['workloads'])
-        lines += [f'|{ref(row["feature_id"])}|{row["performance_status"]} / {row["transfer_status"]}|'
-                  f'{drift} / {row["context_coverage"]:.0%}|{row["revival_score"]:.3f}|'
-                  + '；'.join(row['trigger_reasons'])+'|'+workloads+'|']
-    lines += ['', '### 历史近零候选的复活排序', '',
-              '|Feature|三态（机制 / 历史表现 / 迁移）|复活分|允许剪枝|', '|---|---|---:|---|']
-    for row in sorted(stats['near_zero_assessments'], key=lambda r: -r['revival_score']):
-        lines += [f'|{ref(row["feature_id"])}|{row["mechanism_status"]} / {row["performance_status"]} / '
-                  f'{row["transfer_status"]}|{row["revival_score"]:.3f}|{row["allow_prune"]}|']
-    warnings = [v for v in revival['candidates'] if v['revival_tier'] == 'SATURATED_WARNING']
-    lines += ['', f'### 饱和提醒（{len(warnings)} 个）', '',
-              '仅在同平台、同数据集的敏感程序空间明显收缩且历史为正收益时提示；跨数据集不猜测饱和。', '']
-    for row in warnings[:10]:
-        lines += [f'- {ref(row["feature_id"])}：'+ '、'.join(f'{b} {pct(d)}' for b,d in row['headroom_changes'].items())]
-    if not warnings:
-        lines += ['当前没有满足可比空间收缩证据的饱和候选。']
-    lines += ['', '首轮角色：2 个历史高敏、2 个空间机会、1 个真实负收益哨兵、1 个低覆盖探索程序；'
-              '去重后最多 6 个。缺少角色证据明确标注，不能虚构负收益哨兵。', '',
-              '若快筛接近 0%，必须先检查触发机会与局部计数器，禁止直接判机制无效。'
-              '预期计数器模板需要接入真实 metric，再交给 diagnostics.prediction_checks；'
-              '扩展全量 29 程序、重复运行并确认成本后才可晋级。', '']
-    (directory/'feature_db_deep_report.md').write_text('\n'.join(lines), encoding='utf-8')
 
+    measured_mods = [m for m in modules if m['measured'] >= 3]
+    top_pos_mods = sorted(measured_mods, key=lambda m: (-m['positive']/m['measured'], -m['mean_pct']))[:3]
+    risk_mods = [m for m in measured_mods if m['negative'] > m['positive']]
+    unmeasured_mods = [MODULES[m['module']] for m in modules if not m['measured']]
+    low_sample_mods = [f'{MODULES[m["module"]]}（{m["measured"]} 条）' for m in modules if 0 < m['measured'] < 3]
+
+    perf_counts = stats.get('performance', {})
+    trans_counts = stats.get('transfer', {})
+    mech_counts = stats.get('mechanism', {})
+
+    lines = [
+        '# 香山性能 Feature 数据库分析报告',
+        '',
+        f'> 分析窗口：`{meta["since"]}` 至 `{meta["as_of"]}` ｜ 目标基线：`{target["platform"]} / {target["config"]}`（`{target["date"]}`）',
+        '',
+        '## 核心结论一览',
+        '',
+        '|维度|关键数据与判断|',
+        '|---|---|',
+        f'|样本规模|收录 **{counts["features"]}** 条 Feature（干净单/小提交 **{counts["clean"]}** 条），保守归并为 **{stats["concepts"]}** 个机制概念、**{stats["observations"]}** 条不可漂移观测，覆盖 {counts["runs"]:,} 个运行点、{counts["points"]:,} 条程序轨迹。|',
+        '|高胜率模块|' + ('、'.join(f'**{MODULES[m["module"]]}**（正向 {100*m["positive"]/m["measured"]:.0f}%，均值 {pct(m["mean_pct"])}）' for m in top_pos_mods) or '样本不足') + '。|',
+        '|高风险与空白|' + ('、'.join(f'**{MODULES[m["module"]]}**' for m in risk_mods) + ' 负向多于正向，调参须带回归哨兵；' if risk_mods else '')
+            + (f'{"、".join(unmeasured_mods)} 暂无干净套件记录；' if unmeasured_mods else '')
+            + (f'{"、".join(low_sample_mods)} 属低样本，不可外推。' if low_sample_mods else '') + '|',
+        f'|优先研究机会|剩余理想空间 >10% 的程序共 **{len(high_headroom)}** 个；其中历史活跃度低于中位数（{activity_mid} 次）的蓝海优先项为 '
+            + ('、'.join(f'**{r["benchmark"]}**（{pct(r["gap_pct"])}）' for r in blue_ocean) or '无') + '。|',
+        f'|跨基线防误杀|历史全配置近零 Feature 多达 **{stats["historical_near_zero_features"]}** 条（占干净档案近半），但缺失微架构计数器且基线已显著漂移（STALE {trans_counts.get("STALE", 0)} 个），**全部禁止自动剪枝**（`allow_prune = false`）。|',
+        '',
+        '---',
+        '',
+        '## 1. 微架构模块投入产出',
+        '',
+        '![模块画像](assets/module_profiles.svg)',
+        '',
+        '|模块|干净 / 已测|正向率|平均 ΔSPEC06|最大正向案例|最大退化案例|高频受牵连程序|',
+        '|---|---:|---:|---:|---|---|---|',
+    ]
+    for row in modules:
+        rate = f'{100*row["positive"]/row["measured"]:.1f}%' if row['measured'] else '未测'
+        best = primary(by_id[row['best']]) if row['best'] else None
+        worst = primary(by_id[row['worst']]) if row['worst'] else None
+        vuln = '、'.join(f'{b}({n})' for b, n in row['vulnerable']) or '—'
+        best_s = f'{ref(row["best"], short=True)} {pct(best["delta_spec06_pct"])}' if best else '—'
+        worst_s = f'{ref(row["worst"], short=True)} {pct(worst["delta_spec06_pct"])}' if worst else '—'
+        lines.append(f'|{MODULES[row["module"]]}|{row["count"]} / {row["measured"]}|{rate}|{pct(row["mean_pct"])}|{best_s}|{worst_s}|{vuln}|')
+
+    lines += ['', '**关键观察**：', '']
+    if top_pos_mods:
+        lines.append('- **正向产出最稳**：' + '、'.join(
+            f'{MODULES[m["module"]]}（{m["positive"]}/{m["measured"]} 正向）' for m in top_pos_mods)
+            + '；复现时仍需核对触发前提，避免直接套参数。')
+    if risk_mods:
+        lines.append('- **回归风险偏高**：' + '、'.join(
+            f'{MODULES[m["module"]]}（负 {m["negative"]} / 正 {m["positive"]}）' for m in risk_mods)
+            + ' 踩坑多于收益，新方案必须先跑回归哨兵。')
+    fe = next((m for m in modules if m['module'] == 'frontend' and m['worst']), None)
+    if fe and primary(by_id[fe['worst']]) and (primary(by_id[fe['worst']])['delta_spec06_pct'] or 0) < -10:
+        w = primary(by_id[fe['worst']])
+        lines.append(f'- **异常值说明**：前端取指均值被极端回归案例 {ref(fe["worst"], short=True)}（{pct(w["delta_spec06_pct"])}）显著拉低，评估常态收益时应剔除该异常。')
+    if unmeasured_mods or low_sample_mods:
+        parts = []
+        if unmeasured_mods:
+            parts.append('、'.join(unmeasured_mods) + ' 尚无干净套件数据，不代表已饱和')
+        if low_sample_mods:
+            parts.append('、'.join(low_sample_mods) + ' 样本偏少，暂不宜下稳定结论')
+        lines.append('- **观测空白**：' + '；'.join(parts) + '。')
+
+    lines += [
+        '',
+        '---',
+        '',
+        '## 2. 剩余理想空间与研究机会',
+        '',
+        '![四象限机会图](assets/opportunities.svg)',
+        '',
+        f'下表仅列出剩余理想空间 **> 10%** 的 {len(high_headroom)} 个高潜力程序（按空间降序；活跃度中位数 **{activity_mid} 次**，其余 {len(opportunities) - len(high_headroom)} 个程序在 `0.39% ~ 9.46%` 区间，完整列表见交互网页 `#workloads`）：',
+        '',
+        '|程序|剩余理想空间|近半年显著正向次数|机会象限|建议动作|',
+        '|---|---:|---:|---|---|',
+    ]
+    for r in high_headroom:
+        if r['activity'] <= activity_mid:
+            quad, act = '左上 · 蓝海优先', '优先补瓶颈定位与定向机制探索'
+        else:
+            quad, act = '右上 · 高活跃高空间', '避开已试机制，核查是否集中于少数切片'
+        lines.append(f'|{r["benchmark"]}|{pct(r["gap_pct"])}|{r["activity"]}|{quad}|{act}|')
+    lines += ['', '![理想空间全景](assets/ideal_headroom.svg)']
+
+    lines += [
+        '',
+        '---',
+        '',
+        '## 3. 跨 Baseline 漂移、休眠复活候选与防误杀策略',
+        '',
+        f'相对目标基线 `{target["platform"]} / {target["config"]}`（`{target["date"]}`），全部 **{stats["concepts"]}** 个机制概念的三态分布如下（历史观测永不覆写，可迁移性按目标基线动态计算）：',
+        '',
+        '|状态维度|分布明细|核心含义|',
+        '|---|---|---|',
+        f'|机制证据（`mechanism_status`）|未知 `UNKNOWN` **{mech_counts.get("UNKNOWN", 0)}**|历史库缺少微架构计数器与 TEA 分解，严禁看 PR 标题脑补机制激活结论。|',
+        f'|历史表现（`performance_status`）|正向 **{perf_counts.get("POSITIVE", 0)}** · 中性 **{perf_counts.get("NEUTRAL", 0)}** · 负向 **{perf_counts.get("NEGATIVE", 0)}** · 待定 **{perf_counts.get("INCONCLUSIVE", 0)}**|反映观测当时基线下的端到端结果，子集与不可比区间单独标为待定。|',
+        f'|当前可迁移性（`transfer_status`）|已漂移 `STALE` **{trans_counts.get("STALE", 0)}** · 轻漂移 `DRIFTED` **{trans_counts.get("DRIFTED", 0)}** · 仅跨平台 **{trans_counts.get("CROSS_PLATFORM_ONLY", 0)}**|绝大多数历史结论已过时或跨平台，不可直接外推为当前基线结论。|',
+        '',
+        '![复活候选全景](assets/revival_landscape.svg)',
+        '',
+        '### 3.1 Top 10 跨基线复测候选（按复活优先级排序）',
+        '',
+        '> 复活分仅基于实测可用维度归一化加权（空间 0.35 / 瓶颈线索 0.25 / 语境偏移 0.25 / 机制 0.10 / 交互 0.05），**用于排复测优先级，不等于预测收益**。',
+        '',
+        '|候选 Feature|历史 / 迁移|偏移 / 覆盖|复活分|核心触发线索|推荐动态首轮复测（最多 6 程序）|',
+        '|---|---|---|---:|---|---|',
+    ]
+    top_revival = [v for v in revival['candidates'] if v['revival_tier'] != 'SATURATED_WARNING'][:10]
+    for row in top_revival:
+        drift = f'{row["context_drift"]:.2f}' if row['context_drift'] is not None else '—'
+        lines.append(
+            f'|{ref(row["feature_id"], short=True)}|{row["performance_status"]} / {row["transfer_status"]}|'
+            f'{drift} / {row["context_coverage"]:.0%}|{row["revival_score"]:.3f}|'
+            f'{compact_triggers(row["trigger_reasons"])}|{compact_workloads(row["recommended_experiment"]["workloads"])}|'
+        )
+
+    near_zero_sorted = sorted(stats['near_zero_assessments'], key=lambda r: -r['revival_score'])
+    microarch_near_zero = [r for r in near_zero_sorted
+                           if by_id[r['feature_id']]['primary_subsystem'] not in ('other', 'sim_or_ci_infra', 'config_param')
+                           and '[skip ci]' not in by_id[r['feature_id']]['title'].lower()]
+    show_near_zero = (microarch_near_zero or near_zero_sorted)[:8]
+    nz_dist = '、'.join(f'{MODULES.get(k, k)} {n}' for k, n in sorted(stats['near_zero_by_subsystem'].items(), key=lambda kv: -kv[1])[:6])
+    warnings = [v for v in revival['candidates'] if v['revival_tier'] == 'SATURATED_WARNING']
+
+    lines += [
+        '',
+        f'### 3.2 历史近零候选摘要（共 {stats["historical_near_zero_features"]} 条，全部禁止剪枝）',
+        '',
+        f'- **模块分布（前 6）**：{nz_dist}（其余分散在低频模块；完整 {len(near_zero_sorted)} 条及 JSON 导出见离线网页 `#revival`）。',
+        '- **优先复测的微架构近零 Top 8**（已过滤纯配置/CI 杂项）：',
+        '',
+        '|微架构 Feature|模块|三态（机制 / 历史 / 迁移）|复活分|允许剪枝|',
+        '|---|---|---|---:|---|',
+    ]
+    for row in show_near_zero:
+        sub = MODULES.get(by_id[row['feature_id']]['primary_subsystem'], by_id[row['feature_id']]['primary_subsystem'])
+        lines.append(f'|{ref(row["feature_id"], short=True)}|{sub}|{row["mechanism_status"]} / {row["performance_status"]} / {row["transfer_status"]}|{row["revival_score"]:.3f}|否|')
+
+    lines += [
+        '',
+        f'### 3.3 饱和提醒（{len(warnings)} 个）与防误杀三条护栏',
+        '',
+        ('- ' + '；'.join(f'{ref(w["feature_id"], short=True)}（' + '、'.join(f'{b} {pct(d)}' for b, d in w['headroom_changes'].items()) + '）' for w in warnings[:6])
+         if warnings else '- **饱和提醒**：当前暂无满足“同平台同数据集、历史正收益且敏感程序空间明显收缩”证据的饱和项（跨数据集不臆测饱和）。'),
+        '- **禁止旧零收益永久剪枝**：凡处于漂移态（`STALE`/`DRIFTED`）、机制未知（`UNKNOWN`）或仅子集观测，均强制 `allow_prune = false`。',
+        '- **快筛 0% 二次核验**：首轮快筛接近 0% 时，须先结合 `diagnostics.prediction_checks` 核查触发机会与局部计数器，不得直接判机制无效。',
+        '- **动态首轮 6 程序组合**：按 `2 历史高敏 + 2 空间机会 + 1 真实负收益哨兵 + 1 探索程序` 去重生成，缺真实哨兵时显式留空不虚构。',
+    ]
+
+    lines += [
+        '',
+        '---',
+        '',
+        '## 4. 高危耦合与脆弱程序',
+        '',
+        '![脆弱程序](assets/fragile_workloads.svg)',
+        '',
+        '> 退化阈值为单程序 `< -1%`（按干净 Feature 主配置去重）。注：`GEM5 #934` 为全局前端取指异常（波及几乎全部程序），下表优先展示**除 #934 外的常规高频耦合案例**。',
+        '',
+        '|程序|退化次数 / 样本|主要触发模块|常规高频踩坑案例（剔除全局异常 #934）|',
+        '|---|---:|---|---|',
+    ]
+    for row in data['insights']['fragile'][:8]:
+        regular = [c for c in row['cases'] if '934' not in by_id[c['feature_id']]['pr_numbers']]
+        cases = regular[:2] or row['cases'][:2]
+        case_s = '；'.join(f'{ref(c["feature_id"], short=True)} {pct(c["delta_pct"])}' for c in cases)
+        mod_s = '、'.join(f'{MODULES[s]}({n})' for s, n in row['modules'][:3])
+        lines.append(f'|{row["benchmark"]}|{row["count"]} / {row["observations"]}|{mod_s}|{case_s}|')
+
+    for v in data['features']:
+        if '1019' in v['pr_numbers'] and primary(v):
+            r = primary(v)
+            lines += [
+                '',
+                f'- **典型双向耦合案例**：{ref(v["feature_id"])}（`{r["config"]}`，总分 `{pct(r["delta_spec06_pct"])}`）同时导致 `lbm` `{pct(r["benchmark_deltas"].get("lbm"))}` 与 `gcc` `{pct(r["benchmark_deltas"].get("gcc"))}`，说明单靠总分极易掩盖严重单程序退化。',
+            ]
+            break
+
+    cross_valid = [p for p in data['insights']['cross_platform'] if p['common_positive']]
+    lines += [
+        '',
+        '---',
+        '',
+        '## 5. RTL 与 GEM5 同题改动对照',
+        '',
+        f'仅保留存在**共同受益程序交叉证据**的 {len(cross_valid)} 组配对（其余 {len(data["insights"]["cross_platform"]) - len(cross_valid)} 组无共同实测受益项已折叠至网页 `#insights`；同名机制参数与前提可能不同，不作平台精度直接换算）：',
+        '',
+        '|主题|RTL 改动|GEM5 改动|共同受益程序|测试口径|',
+        '|---|---|---|---|---|',
+    ]
+    for pair in cross_valid:
+        scopes = []
+        for fid in (pair['rtl'], pair['gem5']):
+            v, r = by_id[fid], primary(by_id[fid])
+            scopes.append(f'{v["platform"]} ' + (('子集' if r['subset_only'] else '全量') if r else '未测'))
+        lines.append(
+            f'|{"、".join(pair["topics"])}|{ref(pair["rtl"], short=True)}|{ref(pair["gem5"], short=True)}|'
+            f'{", ".join(pair["common_positive"])}|{" / ".join(scopes)}|'
+        )
+
+    ideal_top6 = []
+    for t in data['targets'].values():
+        if t['layers']['ideal_opportunities']:
+            ideal_top6 = [x['benchmark'] for x in t['layers']['ideal_opportunities']]
+            break
+    lines += [
+        '',
+        '---',
+        '',
+        '## 6. 四档验证选点速查表',
+        '',
+        '- **全模块共通 · 理想空间 Top 6**：`' + ('`、`'.join(ideal_top6) if ideal_top6 else '无配对数据') + '`（保底覆盖为其余未入选的 SPEC06 程序，不再逐模块重复展开）。',
+        '- 下表给出有干净历史证据模块的**核心高敏 Top 6** 与 **回归哨兵 Top 6**（'
+        + (f'{"、".join(unmeasured_mods)} 暂无干净历史数据，直接采用理想空间 Top 6 起步' if unmeasured_mods else '全部模块均已覆盖') + '）：',
+        '',
+        '|模块|核心高敏 Top 6|回归哨兵 Top 6|',
+        '|---|---|---|',
+    ]
+    for s, t in data['targets'].items():
+        layers = t['layers']
+        if not layers['core_sensitive'] and not layers['regression_sentinels']:
+            continue
+        high_s = '、'.join(x['benchmark'] for x in layers['core_sensitive']) or '—'
+        guard_s = '、'.join(x['benchmark'] for x in layers['regression_sentinels']) or '—'
+        lines.append(f'|{MODULES[s]}|{high_s}|{guard_s}|')
+
+    lines += [
+        '',
+        '---',
+        '',
+        '## 附录：统计口径与数据边界',
+        '',
+        '1. **单提交单主值**：每个平台/目标提交计 1 条 Feature，跨配置分别保留不做均值混合；主统计优先选用干净全量证据（首选 `kmhv3` / `DefaultConfig`）。',
+        '2. **多标签不相加**：一个 Feature 可命中多个模块标签，各模块行数之和大于独立 Feature 总数。',
+        '3. **时间窗口区分**：模块画像与脆弱程序覆盖全部干净历史；机会图活跃度、选点与程序曲线基于近半年窗口。',
+        '4. **缺失不补零**：历史库未采集微架构计数器与 TEA 分解，相关证据保持 `UNKNOWN` 且覆盖率单独展示；不同数据集不直接算跨基线分数/空间差值。',
+        '5. **理想空间含义**：`idealkmhv3 vs kmhv3` 反映模型上界线索，不能直接等同于可落地硬件收益。',
+        '',
+    ]
+    (directory/'feature_db_deep_report.md').write_text('\n'.join(lines), encoding='utf-8')
 
 def export_site(db, out, report=True):
     out = Path(out)

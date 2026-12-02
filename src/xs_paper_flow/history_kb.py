@@ -1010,11 +1010,17 @@ def render(result, command):
 def main(argv=None):
     parser = argparse.ArgumentParser(description='零仿真香山历史知识库')
     sub = parser.add_subparsers(dest='command', required=True)
-    for command in ('build', 'prior', 'workload', 'targets', 'rank-experiment', 'similar', 'catalog'):
+    for command in ('build', 'prior', 'workload', 'targets', 'rank-experiment', 'similar', 'catalog', 'web'):
         p = sub.add_parser(command)
         p.add_argument('--db', type=Path, default=ROOT / 'data/history_knowledge.sqlite')
         p.add_argument('--json', action='store_true')
         p.add_argument('--output', type=Path)
+        if command == 'web':
+            p.add_argument('--out', type=Path, required=True)
+            p.add_argument('--serve', action='store_true')
+            p.add_argument('--host', default='127.0.0.1')
+            p.add_argument('--port', type=int, default=0)
+            p.add_argument('--no-report', action='store_true')
         if command == 'build':
             p.add_argument('--config', type=Path, default=ROOT / 'data/history_sources.json')
             mode = p.add_mutually_exclusive_group()
@@ -1048,6 +1054,13 @@ def main(argv=None):
             p.add_argument('--limit', type=int, default=50)
     args = parser.parse_args(argv)
     try:
+        if args.command == 'web':
+            from .feature_web import export_site, serve
+            result = export_site(args.db, args.out, report=not args.no_report)
+            print(dumps(result), flush=True)
+            if args.serve:
+                serve(args.out, args.host, args.port)
+            return 0
         if args.command == 'build':
             config = json.loads(args.config.read_text())
             snapshot = history_sources.collect(config, Path(config['cache_dir']), args.refresh, args.offline)

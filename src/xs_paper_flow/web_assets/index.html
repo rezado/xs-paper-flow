@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="香山微架构 Feature 历史、离线相似检索与程序下钻">
+  <title>香山 · 性能 Feature 数据库</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="data/feature_db_data.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="dashboard-topbar">
+    <a class="topbar-brand" href="#overview"><span class="topbar-mark">χ</span><span>香山 · 性能 Feature 数据库<small>历史证据 · 机制探索 · 回归选点</small></span></a>
+    <nav class="topbar-links" aria-label="快捷导航"><a href="#search">相似检索</a><a href="#catalog">Feature 档案</a><a href="#insights">深度洞察</a></nav>
+    <div class="topbar-actions"><button id="export-json">导出 JSON</button><button id="export-csv">导出 CSV</button><button id="reset" class="primary">重置筛选</button></div>
+  </div>
+  <aside class="rail">
+    <nav class="rail-nav" aria-label="分析导航">
+      <a class="nav active" href="#overview"><span>01</span>总览与战绩</a>
+      <a class="nav" href="#search"><span>02</span>相似改动检索</a>
+      <a class="nav" href="#catalog"><span>03</span>Feature 档案</a>
+      <a class="nav" href="#matrix"><span>04</span>模块敏感度</a>
+      <a class="nav" href="#workloads"><span>05</span>程序历史与空间</a>
+      <a class="nav" href="#insights"><span>06</span>深度分析洞察</a>
+    </nav>
+    <div class="rail-bottom"><span class="live-dot"></span>完整离线交互<p id="snapshot-date"></p><a class="report-link" href="report/feature_db_deep_report.md" download>下载深度报告</a></div>
+  </aside>
+  <main>
+    <div id="load-status" class="notice" role="status">正在读取本地数据…</div>
+    <div id="dashboard" hidden>
+      <section id="overview">
+        <header><div><p class="eyebrow">历史证据 · 提升与回归</p><h1>从历史改动，找到下一次突破</h1><p class="subtitle">看收益，也看代价。按模块、配置与证据口径探索每一次微架构改动。</p></div><span class="offline-chip">● 离线数据库快照</span></header>
+        <div class="comparison-controls">
+          <div class="filter-scope"><span>分析口径</span><div class="segmented" id="scope"><button class="selected" data-scope="clean">仅干净单/小提交</button><button data-scope="all">全部档案（含区间与回滚）</button></div></div>
+          <div class="filters">
+            <label>平台<select id="platform"><option value="">全部平台</option><option>GEM5</option><option>RTL</option></select></label>
+            <label>配置<select id="config"><option value="">全部配置</option></select></label>
+            <label>微架构模块<select id="module"><option value="">全部模块</option></select></label>
+            <label>变化方向<select id="direction"><option value="">全部方向</option><option value="positive">正向提升（&gt;0）</option><option value="negative">负向退化（&lt;0）</option><option value="significant">显著变化（|Δ|≥0.3%）</option></select></label>
+            <label>证据范围<select id="evidence"><option value="">全部证据</option><option value="full">仅全量 SPEC</option><option value="subset">含子集</option></select></label>
+          </div>
+          <div class="comparison-status"><span id="filter-status" aria-live="polite"></span><span>一个 Feature 一个主配置；未知收益不按 0 计算</span></div>
+        </div>
+        <div id="kpis" class="kpis"></div>
+        <article class="panel"><div class="panel-head"><div><h2>Feature 演进时间轴 <small>ΔSPEC06（%）</small></h2><p>点击圆点或菱形查看完整档案</p></div><div class="legend"><span class="good">● GEM5</span><span class="blue">◆ RTL</span><span>绿色提升 / 红色退化</span></div></div><div id="timeline" class="chart"></div></article>
+        <div class="two-col">
+          <article class="panel"><div class="panel-head"><h2>模块的历史投入与收益分布</h2><small>点击模块筛选</small></div><div id="module-bars" class="panel-body"></div></article>
+          <article class="panel"><div class="panel-head"><h2>Top 正向提升 &amp; 负向退化</h2><small>以 0 线为基准</small></div><div id="leaderboard" class="panel-body"></div></article>
+        </div>
+      </section>
+      <section id="search">
+        <div class="section-heading"><div><p class="eyebrow">改动检索 · 历史近邻</p><h2>找一条历史上相近的路</h2></div><span>词义、源码文件与 29 程序涨跌形状</span></div>
+        <article class="panel"><div class="panel-head search-head"><div class="segmented" id="search-tabs"><button class="selected" data-mode="query">按想法 / 关键词</button><button data-mode="files">按修改源码文件</button><button data-mode="perf">按涨跌指纹反查</button></div><label class="check"><input id="search-clean" type="checkbox" checked>仅干净单/小提交</label></div>
+          <div class="panel-body"><label class="sr-only" for="search-input">输入检索内容</label><textarea id="search-input" rows="3" placeholder="例如：MBTB victim cache，或输入中文微架构想法"></textarea><div class="search-actions"><button id="run-search" class="primary">检索相似改动 →</button><span id="search-note" role="status">随全局平台、配置、模块与证据筛选联动</span></div><div class="examples"><span>一键体验</span><button data-example="0">MBTB victim cache</button><button data-example="1">L2 预取队列深度（pfq / stream）</button><button data-example="2">LSQ 源码改动</button><button data-example="3">缓存替换涨跌指纹</button></div></div>
+        </article><div id="search-results" class="search-results"></div>
+      </section>
+      <section id="catalog">
+        <div class="section-heading"><div><p class="eyebrow">Feature 档案 · 完整证据</p><h2>每一个数字，都能下钻到改动</h2></div><span id="catalog-count"></span></div>
+        <article class="panel"><div class="panel-head"><label class="grow">实时关键词 <input id="catalog-query" placeholder="标题、PR、文件、模块"></label><span class="muted">点击列头排序，点击行查看详情</span></div><div class="table-scroll catalog-scroll"><table class="result-table"><thead><tr><th><button data-sort="date">日期 ↕</button></th><th>Feature / 平台与口径</th><th><button data-sort="delta_spec06_pct">ΔSPEC06 ↕</button></th><th><button data-sort="delta_specint_pct">ΔINT ↕</button></th><th><button data-sort="delta_specfp_pct">ΔFP ↕</button></th><th><button data-sort="files">文件数 ↕</button></th><th>GitHub</th></tr></thead><tbody id="catalog-rows"></tbody></table></div></article>
+      </section>
+      <section id="matrix">
+        <div class="section-heading"><div><p class="eyebrow">验证选点 · 风险与空间</p><h2>模块 × 程序敏感度</h2></div><span>29 程序 × 12 微架构模块</span></div>
+        <article class="panel"><div class="panel-head"><label>热力图指标<select id="heat-metric"><option value="mean">平均绝对波动（%）</option><option value="worst">历史最差变化（%）</option><option value="count">显著变动次数</option></select></label><label>分析模块<select id="target-module"></select></label><div><button id="targets-json">导出选点 JSON</button><button id="targets-csv">导出选点 CSV</button></div></div><div id="heat-map" class="heat-wrap"></div><p class="footnote">跟随全局筛选；每个 Feature 采用当前选中配置的代表证据。显著阈值为库内阈值（|Δ| &gt; <span id="heat-threshold"></span>%）。</p></article>
+        <p class="section-note">四档选点复用知识库近半年干净 Feature 的固定分层，按平台/配置分别统计；前三档可重叠，仍须保留完整 29 程序覆盖。</p><div id="target-layers" class="target-grid"></div>
+      </section>
+      <section id="workloads">
+        <div class="section-heading"><div><p class="eyebrow">程序演进 · 优化空间</p><h2>哪里还有空间，过去怎样走到这里</h2></div><span>理想模型与历史分数分别呈现</span></div>
+        <article class="panel"><div class="panel-head"><h2>29 程序理想优化空间 <small>idealkmhv3 vs kmhv3</small></h2><label>程序集合<select id="gap-family"><option value="">全部</option><option value="int">SPECint</option><option value="fp">SPECfp</option></select></label></div><div class="legend panel-body"><span class="blue">● &gt;10% 高潜力</span><span class="good">● 3%–10% 中等空间</span><span>● &lt;3% 接近饱和</span><span>点击程序查看历史曲线</span></div><div id="headroom" class="gap-grid panel-body"></div></article>
+        <article class="panel" id="trend-panel"><div class="panel-head"><h2>单程序历史演进</h2><label>程序<select id="workload-select"></select></label></div><div id="workload-card" class="mini-kpis"></div><div id="trend-series" class="series-picker"><label><input type="checkbox" value="GEM5|kmhv3" checked>GEM5 kmhv3</label><label><input type="checkbox" value="GEM5|idealkmhv3" checked>GEM5 idealkmhv3</label><label><input type="checkbox" value="RTL|DefaultConfig" checked>RTL DefaultConfig</label></div><div id="trend" class="chart"></div><p class="footnote">相同 profile、分数公式与覆盖权重内连线；不同切片不连线。● 实际改动 / ◇ 换切片边界；后者不归因于 PR 收益。档案口径筛选不删除原始历史曲线。</p><div id="turning-points" class="panel-body"></div></article>
+      </section>
+      <section id="insights">
+        <div class="section-heading"><div><p class="eyebrow">深度洞察 · 设计线索</p><h2>把零散战绩，变成设计线索</h2></div><a class="report-link" href="report/feature_db_deep_report.md" download>下载深度报告</a></div>
+        <p class="section-note">以下为完整快照的固定分析，采用干净 Feature 主配置；正向率分母为已测条目。模块有交叉，混合平台统计用于描述历史分布。配置细分与证据边界见报告。</p>
+        <article class="panel"><div class="panel-head"><h2>十二大模块投入产出画像</h2></div><div id="insight-modules" class="table-scroll"></div></article>
+        <article class="panel"><div class="panel-head"><div><h2>剩余理想空间 × 历史优化活跃度</h2><p>左上方：空间较大，但历史显著正向改动较少</p></div></div><div id="opportunity" class="chart opportunity-chart"></div></article>
+        <div class="two-col"><article class="panel"><div class="panel-head"><h2>RTL vs GEM5 同题候选</h2></div><div id="cross-platform" class="panel-body"></div></article><article class="panel"><div class="panel-head"><h2>高危耦合与脆弱程序</h2></div><div id="fragile" class="panel-body"></div></article></div>
+      </section>
+      <footer>历史关联不等于因果归因。区间改动、子集证据与换切片边界均明确保留；本站不执行仿真。</footer>
+    </div>
+  </main>
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="detail-drawer" class="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden><div class="drawer-top"><span>Feature 完整档案</span><button id="close-drawer" aria-label="关闭详情">关闭 ✕</button></div><div id="drawer-content"></div></aside>
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+</body>
+</html>

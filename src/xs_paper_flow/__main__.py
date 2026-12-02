@@ -68,6 +68,10 @@ def main(argv=None):
     p.add_argument('--config', type=Path, required=True)
     p.add_argument('--state', type=Path, required=True)
     p.add_argument('--approve-spec', action='store_true')
+    p = sub.add_parser('report-pack')
+    p.add_argument('--experiment-dir', type=Path, required=True)
+    p.add_argument('--output-dir', type=Path, required=True)
+    p.add_argument('--history-context', type=Path)
     p = sub.add_parser('agent')
     p.add_argument('role', choices=orchestrator.ROLES)
     p.add_argument('--context', type=Path, required=True)
@@ -118,6 +122,9 @@ def main(argv=None):
             if not args.output:
                 parser.error('diagnose requires --output')
             result = diagnostics.diagnose(load(args.spec), load(args.dataset), load(args.baseline), load(args.ledger), args.output)
+        elif args.command == 'report-pack':
+            from .visual_pack import build_pack
+            result = build_pack(args.experiment_dir, args.output_dir, args.history_context)
         elif args.command == 'flow':
             result = orchestrator.run(args.config, args.state, args.approve_spec)
         else:

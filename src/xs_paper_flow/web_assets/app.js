@@ -337,6 +337,37 @@
     }).filter(v => v.score > 0).sort((a, b) => b.score - a.score).slice(0, 5);
   }
 
+  const roleNames = {historical_sensitive: '历史高敏', headroom_opportunity: '空间机会', regression_sentinel: '回归哨兵', exploration: '探索'};
+  const dimensionNames = {benchmark_scores: '程序得分', ideal_headroom: '理想空间', module_churn: '相关模块变更', tea_bottleneck_breakdown: 'TEA 瓶颈分解', microarch_counters: '微架构计数器'};
+  function contextBadges(a) {
+    return `<div class="tags context-badges">${tag('机制状态 / ' + a.mechanism_status)}${tag('历史表现 / ' + a.performance_status)}${tag('当前可迁移性 / ' + a.transfer_status, a.transfer_status === 'FRESH' ? 'clean' : 'subset')}</div>`;
+  }
+  function experimentHtml(experiment) {
+    return `<div class="retest-workloads">${experiment.workloads.map(w => `<span class="retest-item"><b>${escape(w.workload)}</b>${tag(roleNames[w.role])}<small>空间 ${pct(w.current_headroom_pct)} · 变化 ${pct(w.headroom_change_pct)}</small></span>`).join('')}</div><p class="footnote">${escape(experiment.zero_result_guard)}</p>${experiment.missing_roles.length ? `<p class="muted">证据不足的角色：${experiment.missing_roles.map(r => roleNames[r]).join('、')}</p>` : ''}`;
+  }
+  function revivalSelection() {
+    return (data.context?.revival.candidates || []).filter(v =>
+      (!$('#revival-module').value || v.feature_concept.subsystems.includes($('#revival-module').value)) &&
+      (!$('#revival-tier').value || v.revival_tier === $('#revival-tier').value) &&
+      ($('#revival-saturated').checked || v.revival_tier !== 'SATURATED_WARNING'));
+  }
+  function renderRevival() {
+    const context = data.context?.revival;
+    if (!context) { put('#revival-baseline', '当前快照无语境评估。'); return; }
+    const target = context.current_context, rows = revivalSelection();
+    const dimensions = [...new Set(rows.flatMap(r => r.available_dimensions))];
+    const missing = ['tea_bottleneck_breakdown', 'microarch_counters'].filter(k => !dimensions.includes(k));
+    put('#revival-baseline', `<h3>${escape(target.platform)} / ${escape(target.config)} · ${escape(target.date)}</h3><p class="muted">${escape(target.run_id)} · ${escape(target.dataset)}</p><p>覆盖维度：${dimensions.map(k => dimensionNames[k]).join('、') || '未知'} · 缺失：${missing.map(k => dimensionNames[k]).join('、') || '无'}</p><p>Headroom 覆盖 ${number(target.headroom_coverage * 100, 0)}% · 快照 ${escape(target.headroom_snapshot?.date || '未知')} · 相差 ${target.headroom_snapshot?.date_difference_days ?? '未知'} 天</p>`);
+    $('#revival-count').textContent = `${rows.length} 个候选`;
+    put('#revival-candidates', rows.map(v => `<article class="panel revival-card"><div class="panel-body"><div class="panel-head"><h3>${featureButton(byId[v.feature_id], v.feature_concept.display_name_zh)}</h3>${tag(v.revival_tier, v.revival_tier === 'HIGH' ? 'clean' : '')}</div>${contextBadges(v)}<p>语境偏移 <b>${number(v.context_drift == null ? null : v.context_drift * 100, 0)}%</b> · 证据覆盖率 <b>${number(v.context_coverage * 100, 0)}%</b> · 复活分 ${number(v.revival_score, 3)}</p><p>${v.trigger_reasons.map(escape).join('；')}</p><p class="muted">敏感程序空间变化：${Object.entries(v.headroom_changes).map(([b, d]) => `${escape(b)} ${pct(d)}`).join('、') || '无可比证据'}</p><p class="pruning-guard">${escape(v.pruning_guard_reason)}</p><h4>动态首轮复测组合</h4>${experimentHtml(v.recommended_experiment)}</div></article>`).join('') || empty());
+  }
+  function contextDetail(v) {
+    const cid = v.context_assessment?.concept_id, detail = data.context?.assessments[cid];
+    if (!detail) return '';
+    const a = v.context_assessment;
+    return `<article class="panel drawer-section baseline-evolution"><div class="panel-head"><h3>跨 Baseline 演进与迁移评估</h3></div><div class="panel-body"><h4>${escape(detail.feature_concept.display_name_zh)}</h4>${contextBadges(a)}<p>目标 ${escape(detail.current_context.date)} / ${escape(detail.current_context.config)} · 偏移 ${number(a.context_drift == null ? null : a.context_drift * 100, 0)}% · 覆盖 ${number(a.context_coverage * 100, 0)}%</p><p class="pruning-guard">allow_prune = ${a.allow_prune} · ${escape(a.pruning_guard_reason)}</p><h4>同概念实现（${detail.implementations.length}）</h4>${detail.implementations.map(i => `<p>${featureButton(byId[i.feature_id], `${i.platform} · ${i.title}`)}</p>`).join('')}<details><summary>全部历史观测与逐观测迁移评估（${detail.historical_observations.length}）</summary>${detail.historical_observations.map(o => { const assessment = detail.observation_assessments.find(row => row.transition_id === o.transition_id); return `<div class="observation-row"><p>${escape(o.baseline_context.date)} · ${escape(o.baseline_context.config)} · ${escape(o.transition_id)}</p>${contextBadges(assessment)}<p>激活 ${escape(o.activation_status)} / 局部 ${escape(o.local_effect_status)} · 证据质量 ${number(o.evidence_quality * 100, 0)}%</p></div>`; }).join('')}</details><h4>动态首轮复测组合</h4>${experimentHtml(v.recommended_experiment)}<details><summary>结构化计数器模板与晋级条件</summary><pre>${escape(JSON.stringify({expected_counter_checks: detail.recommended_experiment.expected_counter_checks, promotion_criteria: detail.recommended_experiment.promotion_criteria}, null, 2))}</pre></details></div></article>`;
+  }
+
   function openFeature(id) {
     const v = byId[id];
     if (!v) return;
@@ -348,7 +379,7 @@
     const core = v.core_paths, others = v.paths.filter(p => !core.includes(p));
     const fileList = files => files.map(p => `<button data-file="${escape(p)}" title="按此文件反查历史 Feature">${escape(p)} ↗</button>`).join('') || '<p class="muted">无此类文件</p>';
     const neighbors = relatedFeatures(v);
-    put('#drawer-content', `<div class="drawer-heading"><h2 id="drawer-title">${escape(v.description_zh)}</h2><p class="original-title">${escape(v.title)}</p>${tags(v, r)}<p class="muted">${escape(v.date)} · 提交数 ${r?.commit_count ?? '未知'} · ${escape(data.granularity_labels[v.granularity])}</p><div class="links">${v.pr_links.map((url, i) => `<a href="${url}" target="_blank" rel="noopener noreferrer">GitHub PR #${v.pr_numbers[i]} ↗</a>`).join('')}${v.commit_link ? `<a href="${v.commit_link}" target="_blank" rel="noopener noreferrer">Commit ${escape(v.target_commit.slice(0, 12))} ↗</a>` : ''}</div><p class="description">${escape(v.description || '档案未附额外改动说明；请结合标题、源码文件与各配置证据核查机制。')}</p></div><article class="panel drawer-section"><div class="panel-head"><h3>跨配置实测对比</h3><small>各配置独立基线；不做跨配置平均</small></div><div class="table-scroll"><table class="result-table"><thead><tr><th>配置</th><th>ΔSPEC06</th><th>ΔINT</th><th>ΔFP</th><th>证据口径 / 基线</th></tr></thead><tbody>${configs || '<tr><td colspan="5">未关联实测结果</td></tr>'}</tbody></table></div></article><article class="panel drawer-section"><div class="panel-head"><h3>完整 29 程序收益下钻</h3><label>配置<select id="detail-config">${v.results.map(row => `<option value="${row.transition_id}" ${row.transition_id === state.detailResult ? 'selected' : ''}>${escape(row.config + (row.variant ? ` / ${row.variant}` : ''))}</option>`).join('')}</select></label><label>排序<select id="detail-order"><option value="delta">按涨跌幅度</option><option value="name">按程序名</option></select></label></div><div id="detail-benchmarks" class="chart">${benchmarkChart(r, 'delta')}</div><p class="footnote">未测项用空心圆保留位置。子集向量仅表示共同实测点；不能按全量 SPEC 签收。</p></article><article class="panel drawer-section"><div class="panel-head"><h3>修改源码文件 · 点击反查历史同类改动</h3><small>${v.paths.length} 个文件</small></div><div class="panel-body"><h3>核心微架构文件（${core.length}）</h3><div class="file-list">${fileList(core)}</div><h3 style="margin-top:15px">配置、测试与其他文件（${others.length}）</h3><div class="file-list">${fileList(others)}</div></div></article><article class="panel drawer-section"><div class="panel-head"><h3>历史相似 Feature · Top 5</h3></div><div class="panel-body">${neighbors.map(n => `<div class="similar-item">${featureButton(n.v)}<p>${n.files.length ? `同文件 ${n.files.length} 个（${escape(n.files.slice(0, 2).join('、'))}）；` : ''}${n.modules.length ? `同模块：${n.modules.map(s => escape(data.modules[s])).join('、')}；` : ''}${n.match ? `涨跌指纹余弦 ${number(n.match.cosine * 100, 1)}%（${n.match.overlap} 程序）` : '无足够指纹重叠'}</p></div>`).join('') || empty()}</div></article>`);
+    put('#drawer-content', `<div class="drawer-heading"><h2 id="drawer-title">${escape(v.description_zh)}</h2><p class="original-title">${escape(v.title)}</p>${tags(v, r)}<p class="muted">${escape(v.date)} · 提交数 ${r?.commit_count ?? '未知'} · ${escape(data.granularity_labels[v.granularity])}</p><div class="links">${v.pr_links.map((url, i) => `<a href="${url}" target="_blank" rel="noopener noreferrer">GitHub PR #${v.pr_numbers[i]} ↗</a>`).join('')}${v.commit_link ? `<a href="${v.commit_link}" target="_blank" rel="noopener noreferrer">Commit ${escape(v.target_commit.slice(0, 12))} ↗</a>` : ''}</div><p class="description">${escape(v.description || '档案未附额外改动说明；请结合标题、源码文件与各配置证据核查机制。')}</p></div>${contextDetail(v)}<article class="panel drawer-section"><div class="panel-head"><h3>跨配置实测对比</h3><small>各配置独立基线；不做跨配置平均</small></div><div class="table-scroll"><table class="result-table"><thead><tr><th>配置</th><th>ΔSPEC06</th><th>ΔINT</th><th>ΔFP</th><th>证据口径 / 基线</th></tr></thead><tbody>${configs || '<tr><td colspan="5">未关联实测结果</td></tr>'}</tbody></table></div></article><article class="panel drawer-section"><div class="panel-head"><h3>完整 29 程序收益下钻</h3><label>配置<select id="detail-config">${v.results.map(row => `<option value="${row.transition_id}" ${row.transition_id === state.detailResult ? 'selected' : ''}>${escape(row.config + (row.variant ? ` / ${row.variant}` : ''))}</option>`).join('')}</select></label><label>排序<select id="detail-order"><option value="delta">按涨跌幅度</option><option value="name">按程序名</option></select></label></div><div id="detail-benchmarks" class="chart">${benchmarkChart(r, 'delta')}</div><p class="footnote">未测项用空心圆保留位置。子集向量仅表示共同实测点；不能按全量 SPEC 签收。</p></article><article class="panel drawer-section"><div class="panel-head"><h3>修改源码文件 · 点击反查历史同类改动</h3><small>${v.paths.length} 个文件</small></div><div class="panel-body"><h3>核心微架构文件（${core.length}）</h3><div class="file-list">${fileList(core)}</div><h3 style="margin-top:15px">配置、测试与其他文件（${others.length}）</h3><div class="file-list">${fileList(others)}</div></div></article><article class="panel drawer-section"><div class="panel-head"><h3>历史相似 Feature · Top 5</h3></div><div class="panel-body">${neighbors.map(n => `<div class="similar-item">${featureButton(n.v)}<p>${n.files.length ? `同文件 ${n.files.length} 个（${escape(n.files.slice(0, 2).join('、'))}）；` : ''}${n.modules.length ? `同模块：${n.modules.map(s => escape(data.modules[s])).join('、')}；` : ''}${n.match ? `涨跌指纹余弦 ${number(n.match.cosine * 100, 1)}%（${n.match.overlap} 程序）` : '无足够指纹重叠'}</p></div>`).join('') || empty()}</div></article>`);
     $('#detail-drawer').hidden = false;
     $('#drawer-backdrop').hidden = false;
     document.body.classList.add('drawer-open');
@@ -604,6 +635,8 @@
     $('#export-csv').addEventListener('click', () => exportCurrent('csv'));
     $('#targets-json').addEventListener('click', () => exportTargets('json'));
     $('#targets-csv').addEventListener('click', () => exportTargets('csv'));
+    for (const id of ['revival-module', 'revival-tier', 'revival-saturated']) $('#' + id).addEventListener('change', renderRevival);
+    $('#revival-export').addEventListener('click', () => download('revival_candidates.json', JSON.stringify({...data.context.revival, candidates: revivalSelection(), total_candidates: revivalSelection().length}, null, 2), 'application/json'));
     $('#close-drawer').addEventListener('click', closeFeature);
     $('#drawer-backdrop').addEventListener('click', closeFeature);
     $('#drawer-content').addEventListener('change', e => {
@@ -676,12 +709,13 @@
       const options = items => items.map(([value, label]) => `<option value="${escape(value)}">${escape(label)}</option>`).join('');
       $('#config').insertAdjacentHTML('beforeend', options(sorted(new Set(data.features.flatMap(v => v.results.map(r => r.config)))).map(c => [c, c])));
       $('#module').insertAdjacentHTML('beforeend', options(Object.entries(data.modules)));
+      $('#revival-module').insertAdjacentHTML('beforeend', options(Object.entries(data.modules)));
       put('#target-module', options(data.micro_modules.map(s => [s, data.modules[s]])));
       put('#workload-select', options(data.benchmarks.map(b => [b, b])));
       $('#workload-select').value = 'mcf'; $('#target-module').value = state.targetModule;
       $('#snapshot-date').textContent = `近半年分析窗口：${data.meta.since} — ${data.meta.as_of}`;
       $('#heat-threshold').textContent = number(Number(data.meta.threshold_pct), 1);
-      bindEvents(); refresh(); renderTargets(); renderHeadroom(); renderTrend(); renderInsights();
+      bindEvents(); refresh(); renderTargets(); renderHeadroom(); renderTrend(); renderInsights(); renderRevival();
       $('#load-status').hidden = true; $('#dashboard').hidden = false;
       root.__XS_FEATURE_READY__ = true;
     } catch (error) {

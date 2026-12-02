@@ -1276,3 +1276,11 @@ footer{
     scroll-behavior:auto
   }
 }
+
+.revival-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:18px;margin-top:18px}
+.revival-card .panel-head{padding:0;border:0;align-items:flex-start}.revival-card h3{margin:0}
+.retest-workloads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.retest-item{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:9px;background:#f3f7fb;border-radius:8px}
+.retest-item small{width:100%;color:var(--muted)}.pruning-guard{padding:10px;border-left:3px solid #3a7ff6;background:#edf4ff}
+.observation-row{padding:10px 0;border-bottom:1px solid #e1e6ef}.baseline-evolution pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:600px){.revival-grid{grid-template-columns:1fr}.retest-workloads{grid-template-columns:1fr}}

@@ -638,6 +638,8 @@ def materialize(path, snapshot, as_of=None, threshold=1.0):
                                         key=lambda r: r['delta_spec06_pct'])[:5]]),
                 sentinels_json=dumps(sentinel_rows(c, subsystem)[:20]),
                 notes='混合区间标签表示共现；各 profile/平台分开计数。阈值是实用幅度，重复运行噪声未估计。'))
+        from .baseline_context import enrich_in_place
+        enrich_in_place(c)
         c.commit()
         if c.execute('PRAGMA foreign_key_check').fetchall():
             raise ValueError('Derived KB foreign key check failed')
@@ -1010,11 +1012,28 @@ def render(result, command):
 def main(argv=None):
     parser = argparse.ArgumentParser(description='零仿真香山历史知识库')
     sub = parser.add_subparsers(dest='command', required=True)
-    for command in ('build', 'prior', 'workload', 'targets', 'rank-experiment', 'similar', 'catalog', 'web'):
+    for command in ('build', 'prior', 'workload', 'targets', 'rank-experiment', 'similar', 'catalog', 'web', 'enrich-context', 'assess', 'revival'):
         p = sub.add_parser(command)
         p.add_argument('--db', type=Path, default=ROOT / 'data/history_knowledge.sqlite')
         p.add_argument('--json', action='store_true')
         p.add_argument('--output', type=Path)
+        if command == 'enrich-context':
+            p.add_argument('--src', type=Path, required=True)
+            p.add_argument('--out', type=Path, required=True)
+            p.add_argument('--overrides', type=Path)
+        if command in ('assess', 'revival', 'similar'):
+            p.add_argument('--baseline-run')
+        if command in ('assess', 'revival'):
+            p.add_argument('--platform', choices=('RTL', 'GEM5'), default='GEM5')
+            p.add_argument('--config')
+        if command == 'assess':
+            identity = p.add_mutually_exclusive_group()
+            identity.add_argument('--concept')
+            identity.add_argument('--feature')
+        if command == 'revival':
+            p.add_argument('--subsystem', choices=SUBSYSTEMS)
+            p.add_argument('--limit', type=int, default=20)
+            p.add_argument('--include-saturated', action='store_true')
         if command == 'web':
             p.add_argument('--out', type=Path, required=True)
             p.add_argument('--serve', action='store_true')
@@ -1054,6 +1073,13 @@ def main(argv=None):
             p.add_argument('--limit', type=int, default=50)
     args = parser.parse_args(argv)
     try:
+        if args.command == 'enrich-context':
+            from .baseline_context import enrich_database
+            result = enrich_database(args.src, args.out, args.overrides)
+            if args.output:
+                _save(args.output, result)
+            print(dumps(result))
+            return 0
         if args.command == 'web':
             from .feature_web import export_site, serve
             result = export_site(args.db, args.out, report=not args.no_report)
@@ -1075,7 +1101,17 @@ def main(argv=None):
             with closing(sqlite3.connect(args.db.resolve().as_uri() + '?mode=ro', uri=True)) as c:
                 c.execute('PRAGMA busy_timeout=5000')
                 c.row_factory = sqlite3.Row
-                if args.command == 'prior':
+                if args.command in ('assess', 'revival'):
+                    from .baseline_context import ContextEngine
+                    engine = ContextEngine(c)
+                    if args.command == 'assess':
+                        result = engine.assess(args.concept, args.feature, args.baseline_run, args.platform, args.config)
+                    else:
+                        if args.limit < 1:
+                            raise ValueError('--limit 必须大于 0')
+                        result = engine.revival(args.subsystem, args.baseline_run, args.limit,
+                                                args.include_saturated, args.platform, args.config)
+                elif args.command == 'prior':
                     result = prior(c, args.subsystem)
                 elif args.command == 'workload':
                     result = workload(c, args.name)
@@ -1085,7 +1121,7 @@ def main(argv=None):
                     from .feature_db import similar
                     result = similar(c, query=args.query, files=args.files, diff=args.diff, diff_range=args.diff_range,
                         perf_delta=args.perf_delta, summary=args.summary, variant=args.variant,
-                        top=args.top, include_mixed=args.include_mixed)
+                        top=args.top, include_mixed=args.include_mixed, baseline_run=args.baseline_run)
                 elif args.command == 'catalog':
                     from .feature_db import catalog
                     result = catalog(c,args.subsystem,args.platform,args.clean_only,args.min_abs_delta,args.limit)
@@ -1095,7 +1131,7 @@ def main(argv=None):
                         args.output = Path('/nfs/home/wujiabin/work/reports/paper-flow-mvp-20261201/history_context_hawkeye.json')
         if args.output:
             _save(args.output, result)
-        print(dumps(result) if args.json else render(result, args.command))
+        print(dumps(result) if args.json or args.command in ('assess', 'revival') else render(result, args.command))
         return 0
     except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
         print(dumps(dict(status='error', error=str(exc))), file=sys.stderr)

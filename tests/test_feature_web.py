@@ -131,7 +131,7 @@ class FeatureWebTests(unittest.TestCase):
         for label in ('投入产出', '研究机会', 'RTL 与 GEM5', '高危耦合', '四档验证'):
             self.assertIn(label, report)
         assets = list((self.site/'report/assets').glob('*.svg'))
-        self.assertEqual(len(assets), 4)
+        self.assertEqual(len(assets), 5)
         for file in assets:
             self.assertEqual(ET.parse(file).getroot().tag, '{http://www.w3.org/2000/svg}svg')
             self.assertNotRegex(file.read_text(), r'NaN|undefined')

@@ -567,7 +567,7 @@ def cosine(left, right, weights):
 
 
 def similar(c, query=None, files=(), diff=None, diff_range=None, perf_delta=None,
-            summary=None, variant=None, top=8, include_mixed=False):
+            summary=None, variant=None, top=8, include_mixed=False, baseline_run=None):
     if top<1:
         raise ValueError('--top 必须大于 0')
     git_files, git_evidence = changed_files(diff, diff_range)
@@ -686,6 +686,10 @@ def similar(c, query=None, files=(), diff=None, diff_range=None, perf_delta=None
     selected = sorted(scored,key=lambda f:(-f['score'],f['feature_id']))[:top] if include_mixed else clean[:top]
     supplement = mixed[:max(0,top-len(selected))] if not include_mixed else []
     selected += supplement
+    from .baseline_context import ContextEngine, compact
+    engine = ContextEngine(c)
+    for item in selected:
+        item['context_assessment'] = compact(engine.assess(feature=item['feature_id'], baseline_run=baseline_run))
     return dict(query=query,files=files,git_evidence=git_evidence,performance_scope=scope,
         performance_vector=vector,performance_weights=weights if vector else {},top=top,include_mixed=include_mixed,
         clean_matches=len(clean),supplemented=len(supplement),features=selected,

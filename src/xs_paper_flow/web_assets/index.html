@@ -24,6 +24,7 @@
       <a class="nav" href="#matrix"><span>04</span>模块敏感度</a>
       <a class="nav" href="#workloads"><span>05</span>程序历史与空间</a>
       <a class="nav" href="#insights"><span>06</span>深度分析洞察</a>
+      <a class="nav" href="#revival"><span>07</span>基线漂移与复活候选</a>
     </nav>
     <div class="rail-bottom"><span class="live-dot"></span>完整离线交互<p id="snapshot-date"></p><a class="report-link" href="report/feature_db_deep_report.md" download>下载深度报告</a></div>
   </aside>
@@ -69,6 +70,12 @@
         <div class="section-heading"><div><p class="eyebrow">程序演进 · 优化空间</p><h2>哪里还有空间，过去怎样走到这里</h2></div><span>理想模型与历史分数分别呈现</span></div>
         <article class="panel"><div class="panel-head"><h2>29 程序理想优化空间 <small>idealkmhv3 vs kmhv3</small></h2><label>程序集合<select id="gap-family"><option value="">全部</option><option value="int">SPECint</option><option value="fp">SPECfp</option></select></label></div><div class="legend panel-body"><span class="blue">● &gt;10% 高潜力</span><span class="good">● 3%–10% 中等空间</span><span>● &lt;3% 接近饱和</span><span>点击程序查看历史曲线</span></div><div id="headroom" class="gap-grid panel-body"></div></article>
         <article class="panel" id="trend-panel"><div class="panel-head"><h2>单程序历史演进</h2><label>程序<select id="workload-select"></select></label></div><div id="workload-card" class="mini-kpis"></div><div id="trend-series" class="series-picker"><label><input type="checkbox" value="GEM5|kmhv3" checked>GEM5 kmhv3</label><label><input type="checkbox" value="GEM5|idealkmhv3" checked>GEM5 idealkmhv3</label><label><input type="checkbox" value="RTL|DefaultConfig" checked>RTL DefaultConfig</label></div><div id="trend" class="chart"></div><p class="footnote">相同 profile、分数公式与覆盖权重内连线；不同切片不连线。● 实际改动 / ◇ 换切片边界；后者不归因于 PR 收益。档案口径筛选不删除原始历史曲线。</p><div id="turning-points" class="panel-body"></div></article>
+      </section>
+      <section id="revival">
+        <div class="section-heading"><div><p class="eyebrow">Baseline 语境 · 复测决策</p><h2>基线漂移与复活候选</h2></div><button id="revival-export" class="primary">导出 revival_candidates.json</button></div>
+        <article class="panel"><div id="revival-baseline" class="panel-body"></div><div class="panel-head"><label>模块<select id="revival-module"><option value="">全部模块</option></select></label><label>复活等级<select id="revival-tier"><option value="">全部等级</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select></label><label><input type="checkbox" id="revival-saturated">包含饱和提醒</label><span id="revival-count"></span></div></article>
+        <p class="section-note">三态分别来自历史机制证据、历史表现与当前迁移评估。评分用于安排复测；缺失指标保持未知，历史近零收益禁止自动剪枝。</p>
+        <div id="revival-candidates" class="revival-grid"></div>
       </section>
       <section id="insights">
         <div class="section-heading"><div><p class="eyebrow">深度洞察 · 设计线索</p><h2>把零散战绩，变成设计线索</h2></div><a class="report-link" href="report/feature_db_deep_report.md" download>下载深度报告</a></div>

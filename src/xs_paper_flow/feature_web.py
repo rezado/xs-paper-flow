@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 
 from . import feature_db as f, history_kb as h
+from .baseline_context import ContextEngine, compact
 
 MODULES = {
     'bpu': '分支预测', 'frontend': '前端取指', 'decode_rename_dispatch': '译码与重命名',
@@ -184,6 +185,24 @@ def collect(c):
         runs[rid]['changes'] = by_run.get(rid, [])
         curves[point['name']].append([rid, point['value'], point['formula'], point['coverage_weight']])
     targets = {s: f.target_layers(c, s) for s in MICRO_MODULES}
+    engine = ContextEngine(c)
+    revival = engine.revival(limit=None, include_saturated=True)
+    target_id = revival['current_context']['run_id']
+    assessments = {cid: engine.assess(concept=cid, baseline_run=target_id) for cid in engine.concepts}
+    for item in features:
+        result = engine.assess(feature=item['feature_id'], baseline_run=target_id)
+        item['context_assessment'] = result['assessment']
+        item['recommended_experiment'] = result['recommended_experiment']
+    near_zero = [v for v in raw if v['granularity'] in f.CLEAN and
+        any(r['delta_spec06_pct'] is not None for r in v['results']) and
+        all(abs(r['delta_spec06_pct']) < .05 for r in v['results'] if r['delta_spec06_pct'] is not None)]
+    context_stats = dict(concepts=len(engine.concepts), observations=len(engine.observations),
+        historical_near_zero_features=len(near_zero),
+        near_zero_by_subsystem=dict(Counter(v['primary_subsystem'] for v in near_zero)),
+        near_zero_assessments=[dict(feature_id=v['feature_id'], **compact(engine.assess(feature=v['feature_id'], baseline_run=target_id))) for v in near_zero],
+        mechanism=dict(Counter(v['mechanism_status'] for v in (a['assessment'] for a in assessments.values()))),
+        performance=dict(Counter(v['performance_status'] for v in (a['assessment'] for a in assessments.values()))),
+        transfer=dict(Counter(v['transfer_status'] for v in (a['assessment'] for a in assessments.values()))))
     return safe_text(dict(schema_version='xs-feature-web/v1', meta={k: meta[k] for k in ('since', 'as_of', 'threshold_pct')},
         counts=dict(features=len(raw), clean=sum(v['granularity'] in f.CLEAN for v in raw),
                     runs=c.execute('SELECT COUNT(*) FROM history_runs').fetchone()[0],
@@ -191,6 +210,7 @@ def collect(c):
         modules=MODULES, micro_modules=MICRO_MODULES, benchmarks=h.BENCHMARKS, specint=sorted(h.INT),
         granularity_labels=f.GRAN_LABELS, status_labels=STATUS_LABELS,
         features=features, retrieval=retrieval_index(safe_text(raw)), gaps=gaps, runs=runs, curves=dict(curves),
+        context=dict(assessments=assessments, revival=revival, statistics=context_stats),
         targets=targets, insights=analyses(features, gaps, meta['since'], meta['as_of'])))
 
 
@@ -283,6 +303,22 @@ def report_charts(data):
                  f'{"#3a7ff6" if v>10 else "#087c6d" if v>=3 else "#b7c2d4"}"/>'
                  f'<text x="{230+max(0,v)/maximum*760:.2f}" y="{y+6}">{pct(v)}</text>')
     charts['ideal_headroom.svg'] = svg_document('29 程序理想优化空间', body, height=890)
+    candidates = data['context']['revival']['candidates']
+    body = '<path d="M90 85V490H940" fill="none" class="axis"/>'
+    for i in range(6):
+        x, y = 90+850*i/5, 490-380*i/5
+        body += f'<text x="{x}" y="515">{i/5:.1f}</text><text x="45" y="{y+5}">{i/5:.1f}</text>'
+    for row in candidates:
+        if row['context_drift'] is None:
+            continue
+        x, y = 90+850*row['context_drift'], 490-380*row['revival_score']
+        color = '#c64f46' if row['revival_tier'] == 'SATURATED_WARNING' else '#3a7ff6'
+        label = escape(row['feature_concept']['display_name_zh'])
+        body += f'<circle cx="{x:.2f}" cy="{y:.2f}" r="4" fill="{color}" opacity=".65"><title>{label}: {row["revival_score"]:.3f}</title></circle>'
+    body += ('<text x="90" y="67">复活潜力（可用实测信号评分） · 蓝色候选 / 红色饱和提醒</text>'
+             '<text x="420" y="558">敏感程序语境偏移度</text>'
+             '<text x="90" y="585">点的标题含机制名；未知距离不绘制，不用零代替。候选排名详见报告。</text>')
+    charts['revival_landscape.svg'] = svg_document('跨 Baseline 漂移与复活候选', body)
     return charts
 
 
@@ -404,6 +440,49 @@ def write_report(data, directory):
                   '回归哨兵：'+('、'.join(t['benchmark'] for t in layers['regression_sentinels']) or '无足够证据')+'。', '',
                   '理想空间：'+('、'.join(t['benchmark'] for t in layers['ideal_opportunities']) or '无配对数据')+'。', '',
                   '保底覆盖：'+('、'.join(t['benchmark'] for t in layers['remaining_coverage']) or '前三档已覆盖全部程序')+'。', '']
+    context = data['context']
+    revival, stats = context['revival'], context['statistics']
+    target = revival['current_context']
+    lines += ['', '## 6. 跨 Baseline 漂移、休眠复活候选与防误杀策略', '',
+        f'目标基线：{target["platform"]} / {target["config"]}，日期 {target["date"]}，运行 `{target["run_id"]}`。', '',
+        f'保守归并得到 {stats["concepts"]} 个机制概念、{stats["observations"]} 条不可漂移历史诊断。'
+        f'全配置所有已测综合指标均满足 |ΔSPEC06| < 0.05% 的干净 Feature 有 {stats["historical_near_zero_features"]} 条；'
+        '这里包含子集综合指标，缺失全量指标仍为未知，不能据此认定真正 NEUTRAL。', '',
+        '历史近零收益模块分布：'+ '；'.join(f'{MODULES.get(k,k)} {n} 条' for k,n in sorted(stats['near_zero_by_subsystem'].items()))+'。', '',
+        '机制状态（按 Concept 代表观测）：'+h.dumps(stats['mechanism'])+'。', '',
+        '历史表现（按 Concept 代表观测）：'+h.dumps(stats['performance'])+'。', '',
+        '当前可迁移性（按 Concept）：'+h.dumps(stats['transfer'])+'。', '',
+        '语境距离仅对可用维度按模块权重归一化；覆盖率单独报告。不同数据集不计算分数或空间差值；'
+        '缺失 TEA 与微架构计数器时，不能从标题推断机制激活。模块提交共现只提供复测线索。', '',
+        '评分权重：理想空间 0.35、瓶颈迁移线索 0.25、语境偏移 0.25、机制证据 0.10、交互 0.05；'
+        '未观测交互不扣分，UNKNOWN 机制保持中性。同基线、FRESH 且无局部效果才降权。'
+        '漂移、未知机制、历史近零和子集证据一律禁止自动剪枝。', '',
+        '![复活候选全景](assets/revival_landscape.svg)', '',
+        '|Top 复活候选|历史表现 / 可迁移性|偏移 / 覆盖|评分|触发原因|动态首轮复测（角色）|',
+        '|---|---|---|---:|---|---|']
+    for row in [v for v in revival['candidates'] if v['revival_tier'] != 'SATURATED_WARNING'][:12]:
+        drift = f'{row["context_drift"]:.2f}' if row['context_drift'] is not None else '未知'
+        workloads = '、'.join(v['workload']+' ('+v['role']+')' for v in row['recommended_experiment']['workloads'])
+        lines += [f'|{ref(row["feature_id"])}|{row["performance_status"]} / {row["transfer_status"]}|'
+                  f'{drift} / {row["context_coverage"]:.0%}|{row["revival_score"]:.3f}|'
+                  + '；'.join(row['trigger_reasons'])+'|'+workloads+'|']
+    lines += ['', '### 历史近零候选的复活排序', '',
+              '|Feature|三态（机制 / 历史表现 / 迁移）|复活分|允许剪枝|', '|---|---|---:|---|']
+    for row in sorted(stats['near_zero_assessments'], key=lambda r: -r['revival_score']):
+        lines += [f'|{ref(row["feature_id"])}|{row["mechanism_status"]} / {row["performance_status"]} / '
+                  f'{row["transfer_status"]}|{row["revival_score"]:.3f}|{row["allow_prune"]}|']
+    warnings = [v for v in revival['candidates'] if v['revival_tier'] == 'SATURATED_WARNING']
+    lines += ['', f'### 饱和提醒（{len(warnings)} 个）', '',
+              '仅在同平台、同数据集的敏感程序空间明显收缩且历史为正收益时提示；跨数据集不猜测饱和。', '']
+    for row in warnings[:10]:
+        lines += [f'- {ref(row["feature_id"])}：'+ '、'.join(f'{b} {pct(d)}' for b,d in row['headroom_changes'].items())]
+    if not warnings:
+        lines += ['当前没有满足可比空间收缩证据的饱和候选。']
+    lines += ['', '首轮角色：2 个历史高敏、2 个空间机会、1 个真实负收益哨兵、1 个低覆盖探索程序；'
+              '去重后最多 6 个。缺少角色证据明确标注，不能虚构负收益哨兵。', '',
+              '若快筛接近 0%，必须先检查触发机会与局部计数器，禁止直接判机制无效。'
+              '预期计数器模板需要接入真实 metric，再交给 diagnostics.prediction_checks；'
+              '扩展全量 29 程序、重复运行并确认成本后才可晋级。', '']
     (directory/'feature_db_deep_report.md').write_text('\n'.join(lines), encoding='utf-8')
 
 

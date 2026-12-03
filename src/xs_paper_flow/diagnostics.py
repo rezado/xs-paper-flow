@@ -120,6 +120,151 @@ def prediction_checks(signals, baseline, candidate):
     return checks
 
 
+
+def select_causal_points(contributions, losers=3, winners=3):
+    """Select both worst regressions and strongest winners without duplicates."""
+    ordered = sorted(contributions, key=lambda p: p['spec_log_contribution'])
+    picked = []
+    seen = set()
+    for row in [*ordered[:losers], *ordered[-winners:][::-1]]:
+        if row['id'] not in seen:
+            seen.add(row['id'])
+            picked.append(row)
+    return picked
+
+
+def _ratio(a, b):
+    return a / b if a is not None and b else None
+
+
+def _total(values):
+    return sum(values) if values and all(v is not None for v in values) else None
+
+
+def memory_dram_profile(point):
+    """Extract L1D/L2/L3, requestor-partitioned misses, active parent prefetchers,
+    sample-weighted multi-channel DRAMSim3 stats and TEA/DIP CPI from a closed run.
+    Missing counters remain None rather than being imputed as zero.
+    """
+    import configparser
+    import json
+    from .runner import parse_stats
+
+    stats_path = Path(point['stats'])
+    s = parse_stats(stats_path)
+    m5 = stats_path.parent
+    ini = configparser.ConfigParser(interpolation=None)
+    ini_path = Path(point['ini']) if point.get('ini') else (m5 / 'config.ini')
+    if ini_path.is_file():
+        ini.read(ini_path)
+    insts = s.get('system.cpu.committedInsts') or point.get('instructions')
+    cycles = s.get('system.cpu.numCycles') or point.get('cycles')
+    cpi = _ratio(cycles, insts)
+    result = dict(
+        stats=str(stats_path), instructions=insts, cycles=cycles, cpi=cpi,
+        caches={}, active_prefetchers={}, dram=None, tea={}, dip={},
+    )
+    levels = dict(
+        l1d=['system.cpu.dcache'],
+        l2=[f'system.l2_wrappers.slices{i}.inner_cache' for i in range(4)],
+        l3=['system.l3'],
+    )
+    for level, prefixes in levels.items():
+        def summed(key):
+            return _total([s.get(f'{p}.{key}') for p in prefixes])
+        m = {
+            k: summed(k) for k in (
+                'demandMisses::total', 'overallMisses::total',
+                'demandAccesses::total', 'overallAccesses::total',
+                'demandMissLatency::total', 'overallMissLatency::total',
+                'writebacks::total', 'replacements', 'mshrAvgEntryNum',
+                'noMshrBlockedCycles', 'blockedCauses::no_WriteBuffer',
+                'WritebackDirty.accesses::total', 'WritebackClean.accesses::total',
+            )
+        }
+        for kind in ('demand', 'overall'):
+            misses = m[f'{kind}Misses::total']
+            m[f'{kind}_mpki'] = _ratio(misses * 1000. if misses is not None else None, insts)
+            m[f'{kind}_mean_miss_latency_ticks'] = _ratio(m[f'{kind}MissLatency::total'], misses)
+        by_req = {}
+        for p in prefixes:
+            pre = p + '.demandMisses::'
+            for k, v in s.items():
+                if k.startswith(pre) and not k.endswith('::total') and v is not None:
+                    req = k.split('::', 1)[1]
+                    by_req[req] = by_req.get(req, 0.) + v
+        m['demand_misses_by_requestor'] = by_req
+        m['requestor_partition_conserved'] = (
+            sum(by_req.values()) == m['demandMisses::total']
+            if m['demandMisses::total'] is not None else None
+        )
+        result['caches'][level] = m
+
+    for section in ini.sections():
+        if ini[section].get('is_sub_prefetcher') == 'false' and f'{section}.pfIssued' in s:
+            pf = {k: s.get(f'{section}.{k}') for k in (
+                'pfIssued', 'pfUseful', 'pfUnused', 'pfLate', 'pfUsefulButMiss', 'demandMshrMisses'
+            )}
+            pf['accuracy_useful_per_issued'] = _ratio(pf['pfUseful'], pf['pfIssued'])
+            pf['coverage'] = _ratio(pf['pfUseful'], _total([pf['pfUseful'], pf['demandMshrMisses']]))
+            result['active_prefetchers'][section] = pf
+
+    dram_path = m5 / 'dramsim3' / 'dramsim3.json'
+    if dram_path.is_file():
+        channels = json.loads(dram_path.read_text())
+        ch = list(channels.values())
+        tck = None
+        for section in ini.sections():
+            if ini[section].get('type') == 'DRAMsim3' and 'configFile' in ini[section]:
+                cfg = Path(ini[section]['configFile'])
+                if cfg.is_file():
+                    dc = configparser.ConfigParser()
+                    dc.read(cfg)
+                    if dc.has_option('timing', 'tCK'):
+                        tck = dc.getfloat('timing', 'tCK')
+                break
+        hist_num = _total([sum(int(k) * v for k, v in c.get('read_latency', {}).items()) for c in ch])
+        hist_den = _total([sum(c.get('read_latency', {}).values()) for c in ch])
+        mean_cycles = _ratio(hist_num, hist_den)
+        counts = {k: _total([c.get(k) for c in ch]) for k in (
+            'num_reads_done', 'num_writes_done', 'num_read_cmds', 'num_write_cmds',
+            'num_read_row_hits', 'num_write_row_hits', 'num_act_cmds', 'num_pre_cmds', 'num_ondemand_pres'
+        )}
+        cmds = _total([counts['num_read_cmds'], counts['num_write_cmds']])
+        counts.update(
+            read_row_hit_rate=_ratio(counts['num_read_row_hits'], counts['num_read_cmds']),
+            write_row_hit_rate=_ratio(counts['num_write_row_hits'], counts['num_write_cmds']),
+            row_hit_rate=_ratio(_total([counts['num_read_row_hits'], counts['num_write_row_hits']]), cmds),
+            average_read_latency_dram_cycles=mean_cycles,
+            dram_tck_ns=tck,
+            average_read_latency_ns=mean_cycles * tck if mean_cycles is not None and tck is not None else None,
+            ondemand_precharge_per_command=_ratio(counts['num_ondemand_pres'], cmds),
+            write_queue_drain_cycles=None,
+            turnaround_cycles=None,
+            bank_conflicts=None,
+            source=str(dram_path),
+            window='ROI final JSON after native warmup ResetStats; epoch JSON excluded',
+        )
+        counts['read_latency_histogram'] = {
+            str(k): sum(c.get('read_latency', {}).get(str(k), 0) for c in ch)
+            for k in sorted({int(k) for c in ch for k in c.get('read_latency', {})})
+        }
+        result['dram'] = counts
+
+    for family, denom_key, prefixes in (
+        ('tea', 'samples', ('samplesByState::', 'samplesByEvent::')),
+        ('dip', 'sampledSlots', ('slotsByState::', 'slotsByCause::')),
+    ):
+        root = f'system.cpu.{family}.'
+        denom = s.get(root + denom_key)
+        result[family] = {
+            k[len(root):]: dict(count=v, share=_ratio(v, denom),
+                                cpi=_ratio(v, denom) * cpi if _ratio(v, denom) is not None and cpi is not None else None)
+            for k, v in s.items() if any(k.startswith(root + p) for p in prefixes)
+        }
+    return result
+
+
 def diagnose(spec, dataset, baseline, candidate, output):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -152,7 +297,7 @@ def diagnose(spec, dataset, baseline, candidate, output):
     receipt_path = output / 'compare_receipt.json'
     tool('compare', ['full', output / 'compare_config.json', '--output', output / 'weighted'], receipt_path)
     receipts.append(str(receipt_path))
-    selected = sorted(contributions, key=lambda p: p['spec_log_contribution'])[:2]
+    selected = select_causal_points(contributions, losers=2, winners=2)
     hotspots = []
     for row in selected:
         folder = output / row['id'].replace('/', '-')
@@ -181,7 +326,8 @@ def diagnose(spec, dataset, baseline, candidate, output):
                 tea_shares={k.removeprefix('system.cpu.tea.'): v / tea_samples
                     for k, v in raw.items() if k.startswith(('system.cpu.tea.samplesByState::', 'system.cpu.tea.samplesByEvent::'))},
                 dip_shares={k.removeprefix('system.cpu.dip.'): v / dip_slots
-                    for k, v in raw.items() if k.startswith(('system.cpu.dip.slotsByState::', 'system.cpu.dip.slotsByCause::'))})
+                    for k, v in raw.items() if k.startswith(('system.cpu.dip.slotsByState::', 'system.cpu.dip.slotsByCause::'))},
+                memory_dram=memory_dram_profile(point))
         hotspots.append(measured)
     save(output / 'hotspot_evidence.json', dict(points=hotspots,
         scope='Latest raw ROI statistics. TEA retirement sample shares and DIP dispatch-slot shares are separate; event/cause bits overlap.',

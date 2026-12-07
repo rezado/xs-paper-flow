@@ -28,7 +28,8 @@ def tool(name, args, output):
     script = PERF / TOOLS[name]
     command = [sys.executable, str(script), *map(str, args)]
     result = subprocess.run(command, capture_output=True, text=True,
-                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1', TMPDIR=str(RUNTIME)))
+                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1',
+                                     TMPDIR=os.environ.get('TMPDIR', str(RUNTIME))))
     receipt = dict(command=command, script_sha256=sha256(script), returncode=result.returncode,
                    stdout=result.stdout, stderr=result.stderr)
     save(output, receipt)
@@ -83,7 +84,7 @@ def score(dataset, baseline, candidate):
     for name, group in [('delta_spec06', list(suites)),
                         ('delta_specint', [bm for bm in suites if suites[bm] == 'int']),
                         ('delta_specfp', [bm for bm in suites if suites[bm] == 'fp'])]:
-        result[name] = math.expm1(-math.fsum(math.log(ratios[bm]) for bm in group) / len(group)) if set(group) <= ratios.keys() else None
+        result[name] = math.expm1(-math.fsum(math.log(ratios[bm]) for bm in group) / len(group)) if group and set(group) <= ratios.keys() else None
     return result, contributions, ratios
 
 
@@ -265,12 +266,13 @@ def memory_dram_profile(point):
     return result
 
 
-def diagnose(spec, dataset, baseline, candidate, output):
+def diagnose(spec, dataset, baseline, candidate, output, use_xs_perf=None):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     metrics, contributions, ratios = score(dataset, baseline, candidate)
     paired = [p for p in candidate['points'] if p['status'] == 'success']
-    full = len(paired) == 145
+    full = (len(dataset['points']) == 145 and
+            {p['id'] for p in paired} == {p['id'] for p in dataset['points']})
     receipts = []
     by_id = {p['id']: p for p in paired}
     controls = {p['id']: p for p in baseline['points']}
@@ -289,46 +291,53 @@ def diagnose(spec, dataset, baseline, candidate, output):
                     point=c['id'].rsplit('/', 1)[1], weight=c['full_profile_weight'] / selected_mass[c['benchmark']],
                     cycles=p['cycles'], instructions=p['instructions']))
     columns = {key: key for key in ['benchmark', 'workload', 'point', 'weight', 'cycles', 'instructions']}
-    config = dict(title='Hawkeye weighted measured comparison',
+    config = dict(title=spec.get('title', spec['paper_id']) + ' weighted measured comparison',
         context='full145' if full else 'Subset estimate; conditional observed weights, never full signoff',
         baseline=dict(path='baseline.csv', label=baseline['variant'], columns=columns),
         candidate=dict(path='candidate.csv', label=candidate['variant'], columns=columns))
     save(output / 'compare_config.json', config)
-    receipt_path = output / 'compare_receipt.json'
-    tool('compare', ['full', output / 'compare_config.json', '--output', output / 'weighted'], receipt_path)
-    receipts.append(str(receipt_path))
     selected = select_causal_points(contributions, losers=2, winners=2)
     hotspots = []
-    for row in selected:
-        folder = output / row['id'].replace('/', '-')
-        folder.mkdir(parents=True, exist_ok=True)
-        for label, points in [('baseline', controls), ('candidate', by_id)]:
-            receipt_path = folder / (label + '_profile_receipt.json')
-            tool('profile', [Path(points[row['id']]['ini']).parent, '--output', folder / label], receipt_path)
-            receipts.append(str(receipt_path))
-        receipt_path = folder / 'dip_receipt.json'
-        tool('dip', [Path(controls[row['id']]['ini']).parent, Path(by_id[row['id']]['ini']).parent,
-                     '--labels', 'baseline', 'candidate', '-o', folder / 'dip'], receipt_path)
+    if use_xs_perf is None:
+        use_xs_perf = all((PERF / TOOLS[t]).is_file() for t in ('compare', 'profile', 'dip')) and all(
+            p.get('stats') and p.get('ini') and Path(p['stats']).is_file() and Path(p['ini']).is_file()
+            and (Path(p['stats']).parent / 'system.cpu.tea.csv').is_file()
+            and (Path(p['stats']).parent / 'system.cpu.dip.csv').is_file()
+            for points in (controls, by_id) for name, p in points.items() if name in {r['id'] for r in selected})
+    if use_xs_perf:
+        receipt_path = output / 'compare_receipt.json'
+        tool('compare', ['full', output / 'compare_config.json', '--output', output / 'weighted'], receipt_path)
         receipts.append(str(receipt_path))
-        from .auditor import independent_counts
-        measured = dict(id=row['id'], spec_log_contribution=row['spec_log_contribution'], sides={})
-        for label, points in [('baseline', controls), ('candidate', by_id)]:
-            point = points[row['id']]
-            raw = independent_counts(point['stats'])
-            tea_samples = raw['system.cpu.tea.samples']
-            dip_slots = raw['system.cpu.dip.sampledSlots']
-            measured['sides'][label] = dict(stats=point['stats'], stats_sha256=point['stats_sha256'],
-                tea_samples=tea_samples, dip_sampled_slots=dip_slots,
-                retired_instructions=point['instructions'],
-                demand_mpki=dict(l2=1000 * sum(raw[f'system.l2_wrappers.slices{i}.inner_cache.demandMisses::total']
-                    for i in range(4)) / point['instructions'],
-                    l3=1000 * raw['system.l3.demandMisses::total'] / point['instructions']),
-                tea_shares={k.removeprefix('system.cpu.tea.'): v / tea_samples
-                    for k, v in raw.items() if k.startswith(('system.cpu.tea.samplesByState::', 'system.cpu.tea.samplesByEvent::'))},
-                dip_shares={k.removeprefix('system.cpu.dip.'): v / dip_slots
-                    for k, v in raw.items() if k.startswith(('system.cpu.dip.slotsByState::', 'system.cpu.dip.slotsByCause::'))},
-                memory_dram=memory_dram_profile(point))
-        hotspots.append(measured)
+        for row in selected:
+            folder = output / row['id'].replace('/', '-')
+            folder.mkdir(parents=True, exist_ok=True)
+            for label, points in [('baseline', controls), ('candidate', by_id)]:
+                receipt_path = folder / (label + '_profile_receipt.json')
+                tool('profile', [Path(points[row['id']]['ini']).parent, '--output', folder / label], receipt_path)
+                receipts.append(str(receipt_path))
+            receipt_path = folder / 'dip_receipt.json'
+            tool('dip', [Path(controls[row['id']]['ini']).parent, Path(by_id[row['id']]['ini']).parent,
+                         '--labels', 'baseline', 'candidate', '-o', folder / 'dip'], receipt_path)
+            receipts.append(str(receipt_path))
+            from .auditor import independent_counts
+            measured = dict(id=row['id'], spec_log_contribution=row['spec_log_contribution'], sides={})
+            for label, points in [('baseline', controls), ('candidate', by_id)]:
+                point = points[row['id']]
+                raw = independent_counts(point['stats'])
+                tea_samples = raw.get('system.cpu.tea.samples')
+                dip_slots = raw.get('system.cpu.dip.sampledSlots')
+                measured['sides'][label] = dict(stats=point['stats'], stats_sha256=point['stats_sha256'],
+                    tea_samples=tea_samples, dip_sampled_slots=dip_slots,
+                    retired_instructions=point['instructions'],
+                    demand_mpki=dict(l2=_ratio(_total([raw.get(f'system.l2_wrappers.slices{i}.inner_cache.demandMisses::total')
+                        for i in range(4)]), point['instructions'] / 1000),
+                        l3=_ratio(raw.get('system.l3.demandMisses::total'), point['instructions'] / 1000)),
+                    tea_shares={k.removeprefix('system.cpu.tea.'): _ratio(v, tea_samples)
+                        for k, v in raw.items() if k.startswith(('system.cpu.tea.samplesByState::', 'system.cpu.tea.samplesByEvent::'))},
+                    dip_shares={k.removeprefix('system.cpu.dip.'): _ratio(v, dip_slots)
+                        for k, v in raw.items() if k.startswith(('system.cpu.dip.slotsByState::', 'system.cpu.dip.slotsByCause::'))},
+                    memory_dram=memory_dram_profile(point))
+            hotspots.append(measured)
     save(output / 'hotspot_evidence.json', dict(points=hotspots,
         scope='Latest raw ROI statistics. TEA retirement sample shares and DIP dispatch-slot shares are separate; event/cause bits overlap.',
         agent_auto_accept=False))

@@ -168,7 +168,8 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
     checks['auto_accept_disabled'] = baseline['agent_auto_accept'] is False and candidate['agent_auto_accept'] is False
     allowed = allowed_changes if allowed_changes is not None else []
     checks['whitelist_bound_to_spec'] = (candidate['declared_config_changes'] == allowed
-        and all('.replacement_policy.' in pattern and not pattern.startswith('*') for pattern in allowed))
+        and all(pattern.startswith('system.') and not pattern.startswith('system.*')
+                for pattern in allowed))
     population = {p['id'] for p in dataset['points']}
     checks['population_complete'] = (len(population) == 145 and set(baseline['population']) == population
                                      and set(candidate['population']) == population)

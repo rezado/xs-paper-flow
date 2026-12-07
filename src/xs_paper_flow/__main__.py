@@ -78,14 +78,60 @@ def main(argv=None):
     p.add_argument('--experiment-dir', type=Path, required=True)
     p.add_argument('--output-dir', type=Path, required=True)
     p.add_argument('--history-context', type=Path)
+    p.add_argument('--variants', nargs='+', help='Baseline and candidate directory names')
+    p.add_argument('--focus', nargs='+', help='Measured point IDs')
+    p = sub.add_parser('kb-context')
+    p.add_argument('--mode', choices=('prior', 'diagnosis'), default='prior')
+    p.add_argument('--query')
+    p.add_argument('--subsystem')
+    p.add_argument('--files', nargs='+')
+    p.add_argument('--diagnosis', type=Path)
+    p.add_argument('--db', type=Path)
+    p.add_argument('--output', type=Path)
+    p = sub.add_parser('init-paper')
+    p.add_argument('--config', type=Path, help='Experiment settings JSON; flags override fields')
+    for field in ('paper-id', 'title', 'subsystem', 'query', 'experiment-dir', 'worktree',
+                  'config-script', 'dataset', 'baseline-ledger', 'build-info', 'baseline-variant', 'history-db'):
+        p.add_argument('--' + field)
+    p.add_argument('--variants', type=Path, help='Variant definitions JSON')
+    p.add_argument('--nodes', nargs='+', choices=runner.NODES)
+    p.add_argument('--max-jobs', type=int)
+    p.add_argument('--common-arg', action='append', dest='common_args')
+    p = sub.add_parser('paper-stage')
+    p.add_argument('--experiment', type=Path, required=True)
+    p.add_argument('stage', choices=('prior', 'freeze', 'gate1', 'evaluate', 'diagnose', 'adapt', 'finalize'))
     p = sub.add_parser('agent')
     p.add_argument('role', choices=orchestrator.ROLES)
     p.add_argument('--context', type=Path, required=True)
     p.add_argument('--workspace', type=Path, default=ROOT)
     p.add_argument('--output', type=Path, required=True)
+    p.add_argument('--history-context', type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.command == 'init-db':
+        if args.command == 'init-paper':
+            from .paper_run import init_paper
+            config = load(args.config) if args.config else {}
+            config.update({k: v for k, v in vars(args).items()
+                           if k not in ('command', 'config', 'variants') and v is not None})
+            if args.variants:
+                config['variants'] = load(args.variants)
+            required = ('paper_id', 'title', 'subsystem', 'experiment_dir', 'worktree',
+                        'dataset', 'baseline_ledger', 'build_info', 'variants')
+            if any(k not in config for k in required):
+                raise ValueError('init-paper requires: ' + ', '.join(required))
+            result = init_paper(config)
+        elif args.command == 'paper-stage':
+            from .paper_run import run_stage
+            result = run_stage(args.experiment, args.stage)
+        elif args.command == 'kb-context':
+            from . import kb_bridge
+            if args.mode == 'diagnosis':
+                if not args.diagnosis:
+                    raise ValueError('diagnosis context requires --diagnosis')
+                result = kb_bridge.build_diagnosis_context(args.diagnosis, args.subsystem, args.query, args.db)
+            else:
+                result = kb_bridge.build_prior_context(args.query, args.subsystem, args.files, args.db)
+        elif args.command == 'init-db':
             result = db.initialize(args.db)
         elif args.command == 'query':
             result = db.prior(args.db, args.query, args.limit)
@@ -130,11 +176,17 @@ def main(argv=None):
             result = diagnostics.diagnose(load(args.spec), load(args.dataset), load(args.baseline), load(args.ledger), args.output)
         elif args.command == 'report-pack':
             from .visual_pack import build_pack
-            result = build_pack(args.experiment_dir, args.output_dir, args.history_context)
+            options = {}
+            if args.variants is not None:
+                options['variants'] = args.variants
+            if args.focus is not None:
+                options['focus_points'] = args.focus
+            result = build_pack(args.experiment_dir, args.output_dir, args.history_context, **options)
         elif args.command == 'flow':
             result = orchestrator.run(args.config, args.state, args.approve_spec)
         else:
-            result = orchestrator.call_agent(args.role, args.context.read_text(), args.workspace, args.output)
+            options = dict(history_context=args.history_context) if args.history_context else {}
+            result = orchestrator.call_agent(args.role, args.context.read_text(), args.workspace, args.output, **options)
         if getattr(args, 'output', None) and args.command not in ('diagnose', 'agent', 'funnel'):
             save(args.output, result)
         else:

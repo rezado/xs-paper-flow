@@ -23,7 +23,7 @@ python3 -m xs_paper_flow probe --nodes node030 node031
 `data/performance.sqlite`，不进入 Git；来源哈希及原始行数在 `data/source_snapshot.json`。
 
 `runner.py` 通过 SSH 检查 CPU busy≤70%、内存≥100GiB、节点 GEM5<24，
-只允许 `runner.NODES` 定义的 12 个计算节点，禁止 node033/node035。全局控制器锁将本任务总并发限制到 64。
+只允许 `runner.NODES` 定义的 12 个计算节点。全局控制器锁将本任务总并发限制到 64。
 每个进程使用独立 `m5out/dramsim3`，原生 20M warmup+20M ROI、seed1、
 DiffTest、mem-dedup、单核 TEA/DIP；拒绝用短窗与 warmstate 代替正式结果。
 29-BM 初筛使用只读复用的 `bm_stratified_weight`；补 26 个缺失 workload
@@ -59,7 +59,7 @@ profile 与 restorer 身份、INI 白名单、真实分母和终态。新的 bin
 实际退休数可能略偏离参数目标；CPI 始终使用原始实际退休数。
 
 审计必须提供 `--baseline-impl` 与 `--impl`，ON 变体还需 `--spec` 绑定允许的
-替换策略 INI 字段。审计同时检查 xs-perf 构建身份、真实 checkpoint/REF/restorer、
+INI 字段（例如预取器参数或替换策略）。审计同时检查 xs-perf 构建身份、真实 checkpoint/REF/restorer、
 启动命令、seed 驱动、最终终态、完整统计块和规范 profile。数据库仅将具有独立
 全量审计的完整 run 标为 `published`；`ingest --audit ...` 提交该证据。
 
@@ -113,30 +113,107 @@ PYTHONPATH=src python3 -m xs_paper_flow history catalog \
 `feature_catalog_zh.md`。实验档案保留 `source=experiment`、`scope_kind` 和 `subset_only`，未测值不填零。
 
 
-## 离线可视化战报
+## 新论文配置与七阶段执行
 
-`report-pack` 从已完成的 OFF/v1/v2 实验目录组装 HTML、SVG、TEA/DIP 诊断、
-数值核验和离线资源审计；不会启动新仿真或编译。当前模板针对仓库内 Hawkeye
-三组对照，输入为 `mvp_summary.json`、各变体 ledger/audit，以及 v1/v2 的 diagnosis。
-生成阶段仍需 ledger 指向的原始 stats/log/INI、TEA/DIP 文件和原始 profile，
-仅克隆本仓库不足以重新生成完整战报。
+`init-paper` 接收设置 JSON，也支持 `--paper-id`、`--title`、`--subsystem`、
+`--experiment-dir`、`--worktree`、`--dataset`、`--baseline-ledger`、`--build-info`
+等同名参数覆盖字段。`--variants` 指向变体定义 JSON；`--common-arg=--flag=value`
+可重复。配置示例（路径替换为实际文件）：
 
-```bash
-xs-paper-flow report-pack --experiment-dir experiments/hawkeye \
-  --output-dir "$HOME/.tmp/xs-paper-flow/report-pack" \
-  --history-context /path/to/history_context_hawkeye.json
+```json
+{
+  "paper_id": "stride-prefetch-lite",
+  "title": "Stride Prefetch Lite",
+  "subsystem": "l2_cache_prefetch",
+  "query": "stride prefetch",
+  "experiment_dir": "experiments/stride-prefetch-lite",
+  "worktree": "/path/to/GEM5-worktree",
+  "config_script": "configs/example/kmhv3.py",
+  "dataset": "/path/to/baseline-selection-dataset.json",
+  "baseline_ledger": "/path/to/frozen-baseline/eval_ledger.json",
+  "build_info": "/path/to/build_info.json",
+  "common_args": [],
+  "baseline_variant": "off",
+  "variants": {
+    "off": {"args": [], "declared_config_changes": [], "observer_counters": []},
+    "v1": {
+      "args": ["--stride-depth=4"],
+      "declared_config_changes": ["system.cpu.dcache.prefetcher.degree"],
+      "observer_counters": ["system.cpu.dcache.prefetcher.pfIssued"]
+    }
+  },
+  "max_jobs": 64
+}
 ```
 
-`--history-context` 可省略；提供时读取 `history rank-experiment` 导出的 JSON，
-将历史同组位置、回退哨兵和理想配置空间嵌入首页。输出目录必须尚不存在。
-生成后的 `index.html` 可直接离线打开，图文资源不依赖 CDN。
+参数和计数器必须使用实现中的实际名称。`nodes` 默认复用 `runner.NODES`，
+`baseline_variant` 默认 `off`；可继续声明 `v2`、`v3` 或其他变体名。
+`build_info` 包含 `git_sha`、`binary`、`build_receipt`、`source_patch`；构建回执须有
+`complete=true`、成功的 `unit_build` 和 `unit_tests`。数据集沿用现有正式 29/55/145
+点协议。`baseline_ledger` 是初始冻结基线；Gate1 重新确认同二进制完整对照及其功能等价性。
 
-生成器复用 `src/xs_paper_flow/common.py` 中的 `PERF`、`ARCHIVE` 路径，
-以及 `visual_dashboard.py` 中的 `DASHBOARD`、`TEMP_ROOT`。默认工作根目录为
-`/nfs/home/wujiabin/work`，需本地已有 `xs-perf`、`XiangShan-Dashboard-internal`
-及对应 profile/原始证据。外部分析工具所需依赖由各自工程提供。
-可选的交互看板预览还需 Dashboard 的 `dist-internal`；启动方式见生成包的
-`dashboard.html`，预览绑定本机地址，独立于现有生产服务。
+```bash
+xs-paper-flow init-paper --config paper.json
+# 先完善生成的 paper_spec.json 中的来源、假设、信号、压力点与护栏点
+xs-paper-flow flow --config experiments/stride-prefetch-lite/flow_config.json \
+  --state "$HOME/.tmp/xs-paper-flow/stride-state.json"
+xs-paper-flow paper-stage --experiment experiments/stride-prefetch-lite/experiment.json freeze
+```
+
+脚手架生成 `experiment.json`、`paper_spec.json`、`flow_config.json` 和 `history_prior.json`。
+七阶段分别执行 `prior`、`freeze`、`gate1`、`evaluate`、`diagnose`、`adapt`、`finalize`。
+`freeze` 冻结所有变体的 manifest 与账本，拒绝覆盖其他身份的测量；Gate1 仅校验显式声明的
+观察计数器。`evaluate` 对各候选运行现有漏斗；`diagnose` 生成诊断及历史指纹上下文；
+`adapt` 汇集已声明变体的实测诊断供复核；`finalize` 重新核验原始证据，生成
+`experiment_summary.json`、兼容的 `mvp_summary.json` 及 `audit_verdict.json`。
+子集仅完成报告，`full_signoff=false`；所有阶段保持 `agent_auto_accept=false`。
+
+## 自动历史上下文
+
+可用 `history_db` 指定知识库；省略时依次探测本仓库 `data/history_knowledge_contextual.sqlite`
+与 `data/history_knowledge.sqlite`。桥接始终使用 SQLite `mode=ro`，缺库返回
+`available=false` 和原因，不阻断实验。不会自动建库或修改历史。
+
+```bash
+xs-paper-flow kb-context --mode prior --query "stride prefetch" \
+  --subsystem l2_cache_prefetch --files src/mem/cache/prefetch/stride.cc \
+  --db /path/to/history_knowledge_contextual.sqlite --output history_prior.json
+xs-paper-flow kb-context --mode diagnosis --subsystem l2_cache_prefetch \
+  --diagnosis experiments/stride-prefetch-lite/v1/diagnostics/diagnosis.json \
+  --output diagnosis_history_context.json
+xs-paper-flow agent paper_analyst --context task.md --workspace /path/to/worktree \
+  --output "$HOME/.tmp/xs-paper-flow/analyst" --history-context history_prior.json
+```
+
+立项输出相似 Feature、分配置实测收益、三态评估、脆弱哨兵和敏感靶点；诊断自动从
+贡献数据计算 benchmark 涨跌指纹，也接受包含 `benchmark_deltas` 的 JSON 或直接的
+`{benchmark: delta_pct}` 映射。指纹至少需三个有效程序，只能比较形状，不能证明因果。
+各候选上下文写入 `diagnostics/diagnosis_history_context.json`，实验根目录同时汇总。
+Agent 接受文件路径或 Python dict，注入紧凑历史区块，并记录规范 JSON 的
+`history_context_sha256`。`pruning_guard` 明确禁止用旧基线近零或过期证据直接剪枝；
+复活优先级不等于预期收益，未知激活和局部效果仍需实测。
+
+## 离线可视化战报
+
+`report-pack` 从 `experiment_summary.json` 或 `mvp_summary.json`、各变体
+`eval_ledger.json`、通过的审计与候选 `diagnostics/diagnosis.json` 组装 HTML/SVG。
+优先从 summary、实验配置或目录发现变体，以 `off` 或声明的基线生成全部两两对照。
+当前对照必须使用同一记录的共同实测点集；生成器核对原始 CPI、诊断贡献与 summary。
+
+```bash
+xs-paper-flow report-pack --experiment-dir experiments/stride-prefetch-lite \
+  --output-dir "$HOME/.tmp/xs-paper-flow/stride-report" \
+  --variants off v1 --focus mcf/6753 milc/5841
+```
+
+`--variants`、`--focus` 和 `--history-context` 均可省略。默认从诊断选择最多四个共同
+已测代表切片，兼顾赢家与退化点。标题和覆盖从真实规格、账本及审计动态渲染；适配预测
+与叙事文件可选。输出目录必须尚不存在；复制整个目录后直接打开 `index.html`。
+
+原始 stats/log/INI、TEA/DIP、规范 profile 及本机 `xs-perf` / Dashboard 工具齐备时，
+保持完整的外部图表、PC 对照、连续叙事与看板导出。缺少原件或在 `experiment.json` 中
+设置 `use_xs_perf=false` 时，使用自包含 SVG 贡献图、CPI 图和统计表，无需外部工程。
+生成不会启动仿真或编译；物理成本和缺测归因保持未知。临时文件遵循 `TMPDIR`。
 
 ## 目录与数据约定
 

@@ -44,6 +44,20 @@ xs-hist similar --query "L2 预取与缓存替换" --json
 xs-paper-flow report-pack --experiment-dir experiments/hawkeye --output-dir "$HOME/.tmp/xs-paper-flow/report-pack"
 ```
 
+导出可双击打开的离线交互站点和深度图文报告：
+
+```bash
+PYTHONPATH=src python3 -m xs_paper_flow history web \
+  --db data/history_knowledge.sqlite --out reports/feature-db-web
+```
+
+将整个输出目录复制到本机，直接打开 `index.html`；页面通过本地数据脚本加载，
+不依赖网络或 CDN。六个板块包含筛选、相似检索、配置与 29 程序下钻、
+敏感度热力图、历史趋势和设计洞察。`report/feature_db_deep_report.md`
+与 `report/assets/` 可单独阅读或分享。源数据库以 `mode=ro` 打开。
+可加 `--serve --host 127.0.0.1 --port 0` 预览（打印实际端口），
+或加 `--no-report` 仅导出交互站点。历史条件、子集与换切片边界不会自动变成收益结论。
+
 `history` 还提供 `prior`、`workload`、`targets`、`rank-experiment`、`catalog`；
 参数与示例见[运行指南](docs/usage.md)。战报可加 `--history-context` 嵌入历史背景，
 生成后直接打开输出目录的 `index.html`。

@@ -24,9 +24,6 @@ from .common import ARCHIVE, PERF, load, save, sha256
 from .visual_dashboard import DASHBOARD, TEMP_ROOT
 
 
-VARIANTS = ('off', 'v1', 'v2')
-PAIRS = (('off', 'v1'), ('off', 'v2'), ('v1', 'v2'))
-FOCUS = ('mcf/6753', 'gobmk_nngs/28380', 'xalancbmk/4478', 'milc/5841')
 SCOPE = '29-BM 子集估计 / 无全量签核'
 CSS = '''
 :root{color-scheme:light;--ink:#122d43;--muted:#526879;--green:#087e67;--red:#c0394b}
@@ -288,7 +285,7 @@ def focus_page(name, data, output, receipts):
     return dict(id=name, page=f'focus/{slug}/index.html', tea_pc_state_available=state_available)
 
 
-def dashboard_bundle(output, ledgers, pairs=PAIRS, title='', scope=SCOPE):
+def dashboard_bundle(output, ledgers, pairs=None, title='', scope=SCOPE):
     # Import only the read-only consumer; never instantiate production services here.
     sys.dont_write_bytecode = True
     spec = importlib.util.spec_from_file_location('visual_tea_analysis', DASHBOARD / 'internal/tea_analysis.py')
@@ -296,7 +293,7 @@ def dashboard_bundle(output, ledgers, pairs=PAIRS, title='', scope=SCOPE):
     spec.loader.exec_module(tea)
     bundle = output / 'dashboard_bundle'
     jobs = {}
-    for a, b in pairs:
+    for a, b in pairs if pairs is not None else combinations(ledgers, 2):
         label = f'{a}-{b}'
         source = output / 'xs_perf' / label
         tea.write_hotspots(output / 'analysis' / a, output / 'analysis' / b, source / 'pc-hotspots.json')
@@ -318,7 +315,7 @@ def dashboard_bundle(output, ledgers, pairs=PAIRS, title='', scope=SCOPE):
             files=list(tea.FILES), changed_pc_rows=summary['changed_pc_rows'], changed_context_rows=summary['changed_context_rows']))
     save(bundle / 'jobs.json', jobs)
     shutil.copyfile(Path(__file__).with_name('visual_dashboard.py'), bundle / 'serve_bundle.py')
-    (bundle / 'README.md').write_text('''# 独立看板预览\n\n在有现成 Dashboard dist-internal 的机器上执行（仅载入完成任务，不运行分析 worker）：\n\n```sh\npython3 serve_bundle.py --dashboard-root /nfs/home/wujiabin/work/XiangShan-Dashboard-internal --port 18062\n```\n\n终端打印三组比较地址，查询参数为 `?view=gem5&analysis=tea_dip&comparison=off-v1`（或 off-v2、v1-v2）。默认只监听 127.0.0.1，可用 SSH 隧道访问。Ctrl-C 退出并清理临时缓存。无需编译前端。\n\njobs.json 使用内部 tea_dip job/result 协议；comparisons/ 保留 FILES 白名单所有产物。脚本只读导入 internal/serve_gem5.py 的 Handler 与 tea_analysis.artifact，通过独立临时 cache/jobs/<id>/tea-artifact.json 和 cache/tea/comparisons/<id> 注册到当前预览进程的 service.jobs，首页注入 sessionStorage 的 gem5-analysis-job。POST 返回 405。\n\n现有生产进程没有公开的完成任务注册 API，复制缓存文件不能向其内存 jobs 注册任务。因此本包使用独立端口；不修改生产源码、缓存，不重启或注册到 node030:8002。PC 图表可用；源码/ELF 反查未随包提供。\n\n离线阅读直接打开 ../index.html；该看板预览需要本机现有 Dashboard 代码和已构建前端。\n''', encoding='utf-8')
+    (bundle / 'README.md').write_text('''# 独立看板预览\n\n在有现成 Dashboard dist-internal 的机器上执行（仅载入完成任务，不运行分析 worker）：\n\n```sh\npython3 serve_bundle.py --dashboard-root /path/to/XiangShan-Dashboard-internal --port 18062\n```\n\n终端逐项打印 jobs.json 中的实际比较地址；comparison 参数使用对应比较名称。默认只监听 127.0.0.1，可用 SSH 隧道访问。Ctrl-C 退出并清理临时缓存。无需编译前端。\n\njobs.json 使用内部 tea_dip job/result 协议；comparisons/ 保留 FILES 白名单所有产物。脚本只读导入 internal/serve_gem5.py 的 Handler 与 tea_analysis.artifact，通过独立临时 cache/jobs/<id>/tea-artifact.json 和 cache/tea/comparisons/<id> 注册到当前预览进程的 service.jobs，首页注入 sessionStorage 的 gem5-analysis-job。POST 返回 405。\n\n现有生产进程没有公开的完成任务注册 API，复制缓存文件不能向其内存 jobs 注册任务。因此本包使用独立端口；不修改生产源码、缓存，不重启或注册到现有生产服务。PC 图表可用；源码/ELF 反查未随包提供。\n\n离线阅读直接打开 ../index.html；该看板预览需要本机现有 Dashboard 代码和已构建前端。\n''', encoding='utf-8')
     return jobs
 
 
@@ -393,7 +390,7 @@ def history_section(history, paper_title=None):
         # History fields ending in _pct already use percentage units.
         return None if value is None else format(value, '+.2f' if signed else '.1f') + '%'
 
-    paper_title = paper_title or 'Hawkeye'
+    paper_title = paper_title or '当前论文'
     variants = history.get('variants', [])
     prior = history.get('historical_prior', {})
     coverage = ' / '.join(str(n) for n in sorted({v.get('measured_points', 0) for v in variants}))
@@ -456,8 +453,6 @@ def measured_focus_page(name, data, output):
 
 def select_focus(experiment, diagnoses, data):
     common = set(data['scope_points'])
-    if experiment.name == 'hawkeye' and set(FOCUS) <= common:
-        return list(FOCUS)
     from .diagnostics import select_causal_points
     def measured(rows):
         names = [r if isinstance(r, str) else r['id'] for r in rows]

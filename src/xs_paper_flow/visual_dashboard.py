@@ -6,14 +6,21 @@ import argparse
 from functools import partial
 from http.server import ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
 from urllib.parse import parse_qs, urlsplit
 
 
-TEMP_ROOT = Path('/nfs/home/wujiabin/.tmp/paper-flow-v2-20261202/stream-v')
-DASHBOARD = Path('/nfs/home/wujiabin/work/XiangShan-Dashboard-internal')
+if __package__:
+    from .common import RUNTIME, WORK
+else:  # Also copied into the standalone report bundle.
+    WORK = Path(os.environ.get('XS_WORK_ROOT', Path(__file__).resolve().parent))
+    RUNTIME = Path(os.environ.get('XS_RUNTIME_DIR', Path.home() / '.tmp/xs-paper-flow'))
+
+TEMP_ROOT = Path(os.environ.get('XS_DASHBOARD_RUNTIME', RUNTIME / 'dashboard'))
+DASHBOARD = Path(os.environ.get('XS_DASHBOARD_ROOT', WORK / 'XiangShan-Dashboard-internal'))
 
 
 def main(argv=None):

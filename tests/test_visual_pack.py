@@ -1,6 +1,7 @@
 """Verify evidence arithmetic, offline portability and the visualization CLI."""
 
 from copy import deepcopy
+from itertools import combinations
 import math
 import os
 from pathlib import Path
@@ -31,7 +32,7 @@ class VisualPackTests(unittest.TestCase):
                         spec_log_contribution=-math.log(r)/len(names)) for bm, r in zip(names, ratios[v])]) for v in ('v1', 'v2')}
         transitions = [dict(before=a, after=b, common_scope_points=[bm+'/1' for bm in names],
             metrics=dict(delta_spec06=math.expm1(math.fsum(math.log(x/y) for x,y in zip(ratios[a],ratios[b]))/len(names))))
-            for a,b in visual.PAIRS]
+            for a,b in combinations(ledgers, 2)]
         return dict(transitions=transitions), diagnoses, ledgers
 
     def test_positive_negative_contributions_reproduce_all_three_transitions(self):
@@ -107,7 +108,7 @@ class VisualPackTests(unittest.TestCase):
                 ideal_headroom=[dict(benchmark='bwaves', base_score=40.012, ideal_score=48.760, gap_pct=21.86344,
                     date='2026-11-19', dataset='GEM5 Weekly')]))
         rendered = visual.history_section(history)
-        for text in ('29 点子集描述位置，非等价全量排名', 'Hawkeye v1', 'Hawkeye v2', 'GEM5', 'RTL',
+        for text in ('29 点子集描述位置，非等价全量排名', '当前论文 v1', '当前论文 v2', 'GEM5', 'RTL',
                      '<td>63</td>', '<td>5</td>', '9.5%', '0.0%', '−0.708%', '−0.403%',
                      '档案条件未核实', '暂定历史证据', 'stream &lt;script&gt;', '-0.76%',
                      'mcf', 'abc12345', '-4.56%', '21.86%', 'idealkmhv3 / kmhv3',

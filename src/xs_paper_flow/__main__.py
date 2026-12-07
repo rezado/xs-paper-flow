@@ -97,9 +97,16 @@ def main(argv=None):
     p.add_argument('--nodes', nargs='+', choices=runner.NODES)
     p.add_argument('--max-jobs', type=int)
     p.add_argument('--common-arg', action='append', dest='common_args')
+    p.add_argument('--with-history-db', dest='use_history_db', action='store_true', default=None)
+    p = sub.add_parser('start', help='论文 / 标题 / 可选目标，生成给 AI 的接手任务书')
+    p.add_argument('--request', type=Path, help='Minimal request JSON; flags override fields')
+    for field in ('paper', 'title', 'goal', 'subsystem', 'experiment-dir'):
+        p.add_argument('--' + field)
+    p.add_argument('--id', dest='paper_id')
+    p.add_argument('--with-history-db', dest='use_history_db', action='store_true', default=None)
     p = sub.add_parser('paper-stage')
     p.add_argument('--experiment', type=Path, required=True)
-    p.add_argument('stage', choices=('prior', 'freeze', 'gate1', 'evaluate', 'diagnose', 'adapt', 'finalize'))
+    p.add_argument('stage', choices=('spec', 'prior', 'freeze', 'gate1', 'evaluate', 'diagnose', 'adapt', 'finalize'))
     p = sub.add_parser('agent')
     p.add_argument('role', choices=orchestrator.ROLES)
     p.add_argument('--context', type=Path, required=True)
@@ -108,18 +115,17 @@ def main(argv=None):
     p.add_argument('--history-context', type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.command == 'init-paper':
-            from .paper_run import init_paper
-            config = load(args.config) if args.config else {}
+        if args.command in ('init-paper', 'start'):
+            from .paper_run import init_paper, start
+            source = args.config if args.command == 'init-paper' else args.request
+            config = load(source) if source else {}
+            if 'id' in config:
+                config['paper_id'] = config.pop('id')
             config.update({k: v for k, v in vars(args).items()
-                           if k not in ('command', 'config', 'variants') and v is not None})
-            if args.variants:
+                           if k not in ('command', 'config', 'request', 'variants') and v is not None})
+            if args.command == 'init-paper' and args.variants:
                 config['variants'] = load(args.variants)
-            required = ('paper_id', 'title', 'subsystem', 'experiment_dir', 'worktree',
-                        'dataset', 'baseline_ledger', 'build_info', 'variants')
-            if any(k not in config for k in required):
-                raise ValueError('init-paper requires: ' + ', '.join(required))
-            result = init_paper(config)
+            result = start(config) if args.command == 'start' else init_paper(config)
         elif args.command == 'paper-stage':
             from .paper_run import run_stage
             result = run_stage(args.experiment, args.stage)

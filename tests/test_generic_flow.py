@@ -1,6 +1,6 @@
 """Synthetic paper experiments and read-only history integration; no remote work."""
 
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stdout
 from copy import deepcopy
 import io
 import json
@@ -8,12 +8,14 @@ import os
 from pathlib import Path
 import sqlite3
 import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
 from test_feature_db import evidence
 from test_flow import Fixture
-from xs_paper_flow import evaluation, history_kb, kb_bridge, orchestrator, paper_run, runner, visual_pack
+from xs_paper_flow import common, evaluation, history_kb, kb_bridge, orchestrator, paper_run, runner, visual_pack
 from xs_paper_flow.__main__ import main
 from xs_paper_flow.common import digest, load, save, sha256
 from xs_paper_flow.schemas import validate
@@ -48,7 +50,7 @@ class GenericFlowTests(Fixture):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(main(['init-paper', '--config', str(self.root / 'settings.json')]), 0)
         self.config_path = self.experiment / 'experiment.json'
-        return load(self.config_path)
+        return paper_run._config(self.config_path)
 
     def populate(self, config):
         paper_run.run_stage(self.config_path, 'freeze')
@@ -72,7 +74,12 @@ class GenericFlowTests(Fixture):
             save(path, validate('eval_ledger', ledger))
 
     def test_two_variant_flow_runs_all_seven_evidence_gates_without_remote_work(self):
-        config = self.prepare()
+        for name in ('resolve_history_db', 'build_prior_context', 'build_diagnosis_context'):
+            self.enterContext(patch.object(kb_bridge, name, side_effect=AssertionError('History disabled')))
+        self.enterContext(patch.object(sqlite3, 'connect', side_effect=AssertionError('No database access')))
+        config = self.prepare(dict(off={'args': []}))
+        config['variants']['v1'] = dict(args=[])
+        save(self.config_path, config)
         self.populate(config)
         flow = load(self.experiment / 'flow_config.json')
         self.assertEqual([s['name'] for s in flow['stages']], list(orchestrator.STAGES))
@@ -80,7 +87,7 @@ class GenericFlowTests(Fixture):
 
         def command(argv, **kwargs):
             self.assertEqual(argv[:5], ['python3', '-m', 'xs_paper_flow', 'paper-stage', '--experiment'])
-            self.assertEqual(Path(argv[5]), self.config_path)
+            self.assertEqual((paper_run.ROOT / argv[5]).resolve(), self.config_path)
             paper_run.run_stage(argv[5], argv[6])
             return subprocess.CompletedProcess(argv, 0)
 
@@ -107,9 +114,22 @@ class GenericFlowTests(Fixture):
         self.assertFalse(summary['agent_auto_accept'])
         self.assertEqual(summary, load(self.experiment / 'mvp_summary.json'))
         self.assertNotIn('Hawkeye', json.dumps(summary))
-        self.assertFalse(load(self.experiment / 'history_prior.json')['available'])
-        self.assertIn('v1', load(self.experiment / 'diagnosis_history_context.json')['variants'])
+        self.assertFalse((self.experiment / 'history_prior.json').exists())
+        self.assertFalse((self.experiment / 'diagnosis_history_context.json').exists())
+        self.assertFalse((self.experiment / 'v1/diagnostics/diagnosis_history_context.json').exists())
         validate('diagnosis', load(self.experiment / 'v1/diagnostics/diagnosis.json'))
+
+    def test_history_diagnosis_is_explicitly_enabled(self):
+        config = self.prepare()
+        self.populate(config)
+        config['use_history_db'] = True
+        save(self.config_path, config)
+        context = dict(available=False, reason='synthetic optional context', agent_auto_accept=False)
+        with patch.object(kb_bridge, 'build_diagnosis_context', return_value=context) as lookup:
+            paper_run.run_stage(self.config_path, 'diagnose')
+        lookup.assert_called_once()
+        self.assertEqual(load(self.experiment / 'diagnosis_history_context.json')['variants']['v1'], context)
+        self.assertEqual(load(self.experiment / 'v1/diagnostics/diagnosis_history_context.json'), context)
 
     def test_freeze_arbitrary_arguments_variants_and_preserve_existing_measurements(self):
         variants = dict(off={'args': []}, lite={'args': ['--stride-depth=4'],
@@ -225,15 +245,163 @@ class GenericReportSelectionTests(unittest.TestCase):
                          ['loss/1', 'loss/2', 'gain/1', 'gain/2'])
 
 
+class GenericEntrypointTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.enterContext(patch.object(paper_run, 'ROOT', self.root))
+        self.enterContext(patch.object(common, 'ROOT', self.root))
+
+    def cli(self, *args):
+        with redirect_stdout(io.StringIO()) as output:
+            code = main(list(args))
+        self.assertEqual(code, 0, output.getvalue())
+        return json.loads(output.getvalue())
+
+    def test_start_with_only_paper_and_title_is_portable_and_database_free(self):
+        for name in ('resolve_history_db', 'build_prior_context', 'build_diagnosis_context'):
+            self.enterContext(patch.object(kb_bridge, name, side_effect=AssertionError('History disabled')))
+        self.enterContext(patch.object(sqlite3, 'connect', side_effect=AssertionError('No database access')))
+        self.cli('start', '--paper', 'https://example.org/queue-policy.pdf', '--title', 'Queue Policy')
+        experiment = self.root / 'experiments/queue-policy'
+        self.assertEqual({p.name for p in experiment.iterdir()},
+                         {'experiment.json', 'paper_spec.json', 'flow_config.json', 'ai_task.md'})
+        config = load(experiment / 'experiment.json')
+        self.assertFalse(config['use_history_db'])
+        self.assertEqual(config['experiment_dir'], 'experiments/queue-policy')
+        for key in ('history_db', 'dataset', 'baseline_ledger', 'build_info', 'worktree'):
+            self.assertNotIn(key, config)
+        for path in experiment.iterdir():
+            text = path.read_text()
+            self.assertNotIn('/nfs/home/', text)
+            self.assertNotIn('hawkeye', text.lower())
+        self.assertFalse(list(self.root.rglob('*.sqlite')))
+        validate('paper_spec', load(experiment / 'paper_spec.json'))
+        flow = load(experiment / 'flow_config.json')
+        self.assertEqual(len(flow['stages']), 7)
+        self.assertEqual(flow['stages'][0]['commands'][0][-1], 'spec')
+        self.assertEqual(flow['stages'][0]['commands'][0][0], 'python3')
+        self.assertTrue(paper_run.run_stage(experiment / 'experiment.json', 'spec')['passed'])
+        broken = load(experiment / 'paper_spec.json')
+        broken['agent_auto_accept'] = True
+        save(experiment / 'paper_spec.json', broken)
+        with self.assertRaises(ValueError):
+            paper_run.run_stage(experiment / 'experiment.json', 'spec')
+        with self.assertRaisesRegex(ValueError, 'Missing worktree'):
+            paper_run.run_stage(experiment / 'experiment.json', 'freeze')
+
+    def test_request_override_title_inference_and_history_flag(self):
+        request = self.root / 'request.json'
+        save(request, dict(paper='https://example.org/front-end.pdf', title='Initial',
+                           id='front-end', goal='No extra hardware state'))
+        context = dict(available=False, reason='synthetic optional context', agent_auto_accept=False)
+        with patch.object(kb_bridge, 'build_prior_context', return_value=context) as lookup:
+            self.cli('start', '--request', str(request), '--title', 'Final', '--with-history-db')
+        lookup.assert_called_once()
+        experiment = self.root / 'experiments/front-end'
+        config = load(experiment / 'experiment.json')
+        self.assertTrue(config['use_history_db'])
+        self.assertEqual(config['title'], 'Final')
+        self.assertEqual(load(experiment / 'history_prior.json'), context)
+        result = self.cli('start', '--paper', 'https://example.org/branch-queue.pdf')
+        self.assertEqual(load(result['experiment'])['title'], 'branch queue')
+
+    def test_minimal_init_variants_and_environment_defaults(self):
+        settings = self.root / 'settings.json'
+        save(settings, dict(paper_id='queue', title='Queue', variants={'v1': ['--flag=4']}))
+        dataset, baseline = self.root / 'dataset.json', self.root / 'baseline.json'
+        with patch.dict(os.environ, XS_DATASET=str(dataset), XS_BASELINE_LEDGER=str(baseline)):
+            result = self.cli('init-paper', '--config', str(settings))
+            config = paper_run._config(result['experiment'])
+        self.assertEqual(config['variants'], {
+            'off': dict(args=[], declared_config_changes=[], observer_counters=[]),
+            'v1': dict(args=['--flag=4'], declared_config_changes=[], observer_counters=[])})
+        self.assertEqual(config['dataset'], str(dataset))
+        self.assertEqual(config['baseline_ledger'], str(baseline))
+        self.assertFalse(dataset.exists())  # Validation is deferred until a measured stage.
+        stored = load(result['experiment'])
+        self.assertNotIn('dataset', stored)
+        save(self.root / 'env.json', {'XS_DATASET': str(dataset), 'XS_BASELINE_LEDGER': str(baseline)})
+        with patch.dict(os.environ, XS_DATASET=str(self.root / 'override.json')):
+            config = paper_run._config(result['experiment'])
+        self.assertEqual(config['dataset'], str(self.root / 'override.json'))
+        self.assertEqual(config['baseline_ledger'], str(baseline))
+
+    def test_local_pdf_and_explicit_paths_are_saved_relative_to_repository(self):
+        pdf = self.root / 'paper.pdf'
+        pdf.write_bytes(b'synthetic PDF placeholder')
+        settings = dict(paper=str(pdf), title='Queue', paper_id='queue',
+                        experiment_dir=str(self.root / 'experiments/queue'),
+                        worktree=str(self.root / 'implementation'), dataset=str(self.root / 'dataset.json'))
+        result = paper_run.start(settings)
+        config = load(result['experiment'])
+        self.assertEqual(config['paper'], 'paper.pdf')
+        self.assertEqual(config['dataset'], 'dataset.json')
+        self.assertEqual(config['worktree'], 'implementation')
+        for path in Path(result['experiment']).parent.iterdir():
+            self.assertNotIn(str(self.root), path.read_text())
+
+    def test_real_flow_subprocess_validates_spec_then_reports_missing_environment(self):
+        # The child uses the actual repository root; no build or simulation is reached.
+        with patch.object(paper_run, 'ROOT', orchestrator.ROOT):
+            result = paper_run.start(dict(paper='A queue optimization idea',
+                experiment_dir=str(self.root / 'real-flow')))
+        state = self.root / 'state.json'
+        with (chdir(self.root), patch.dict(os.environ, PYTHONPATH=str(orchestrator.ROOT / 'src')),
+              self.assertRaises(subprocess.CalledProcessError)):
+            orchestrator.run(result['flow_config'], state)
+        self.assertEqual(load(state)['completed'], ['paper_spec'])
+        self.assertEqual(load(state)['status'], 'blocked')
+        self.assertIn('Missing worktree', (self.root / '1-0.log').read_text())
+        self.assertTrue((self.root / 'real-flow/spec_receipt.json').exists())
+
+    def test_cleanup_accepts_arbitrary_worktrees_and_preserves_binaries(self):
+        script = orchestrator.ROOT / 'scripts/cleanup_build_objects.py'
+        command = [sys.executable, str(script), '--runtime', str(self.root / 'runtime')]
+        for name in ('implementation-a', 'unrelated-name-b'):
+            worktree = self.root / name
+            build = worktree / 'build/RISCV'
+            build.mkdir(parents=True)
+            (build / 'one.o').write_bytes(b'object')
+            (build / 'gem5.fast').write_bytes(b'retained binary')
+            command += ['--worktree', str(worktree)]
+        receipt = json.loads(subprocess.check_output(command, text=True))
+        self.assertEqual([r['object_files'] for r in receipt['records']], [1, 1])
+        receipt = json.loads(subprocess.check_output([*command, '--apply'], text=True))
+        self.assertTrue(receipt['applied'])
+        for record in receipt['records']:
+            self.assertFalse(list(Path(record['build_root']).rglob('*.o')))
+            self.assertTrue((Path(record['build_root']) / 'RISCV/gem5.fast').is_file())
+        text = script.read_text()
+        for forbidden in ('/nfs/home/', 'GEM5-wt-paperflow-baseline', 'hawkeye'):
+            self.assertNotIn(forbidden, text)
+
+
 class KnowledgeBridgeTests(unittest.TestCase):
     def setUp(self):
-        import tempfile
         self.tmp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         # The disposable synthetic DB is separate from all actual history files.
         self.db = self.root / 'history.db'
         history_kb.materialize(self.db, evidence(), '2026-12-02')
+
+    def test_start_and_init_opt_in_use_read_only_fixture_database(self):
+        before = (self.db.stat().st_mtime_ns, sha256(self.db))
+        for command, flag, enabled in [('start', 'request', False), ('init-paper', 'config', True)]:
+            experiment = self.root / command
+            request = self.root / (command + '.json')
+            save(request, dict(paper='A stride prefetch idea', title='Stride prefetch', paper_id=command,
+                               experiment_dir=str(experiment), history_db=str(self.db), use_history_db=enabled))
+            args = [command, '--' + flag, str(request)]
+            if not enabled:
+                args.append('--with-history-db')
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(main(args), 0)
+            self.assertTrue(load(experiment / 'experiment.json')['use_history_db'])
+            self.assertTrue(load(experiment / 'history_prior.json')['available'])
+        self.assertEqual(before, (self.db.stat().st_mtime_ns, sha256(self.db)))
 
     def test_prior_read_only_resolution_and_v2_pruning_guard(self):
         before = (self.db.stat().st_mtime_ns, sha256(self.db))
@@ -320,10 +488,8 @@ class KnowledgeBridgeTests(unittest.TestCase):
                 self.assertNotIn('history_context_sha256', invocation)
                 self.assertNotIn('Historical Feature Knowledge Context:', prompt)
 
-    def test_real_contextual_database_is_strictly_read_only(self):
-        path = Path('/nfs/home/wujiabin/work/xs-paper-flow/data/history_knowledge_contextual.sqlite')
-        if not path.exists():
-            self.skipTest('Real contextual database unavailable')
+    def test_contextual_database_is_strictly_read_only(self):
+        path = self.db
         before = (path.stat().st_mtime_ns, sha256(path))
         connect = sqlite3.connect
         with patch.object(kb_bridge.sqlite3, 'connect', wraps=connect) as opened:

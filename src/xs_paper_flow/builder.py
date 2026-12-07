@@ -126,7 +126,15 @@ def build(source, node, tag, unit_targets, base, jobs=32):
     subprocess.run([*transfer, node + ':' + str(binary), str(binary)], check=True)
     if sha256(binary) != receipt['variants']['fast']['binary_sha256']:
         raise ValueError('Returned binary identity mismatch')
+    ready_payload = dict(
+        ready=True, tag=tag, node=node, git_sha=git_sha, base_git_sha=base,
+        binary=str(binary), binary_sha256=receipt['variants']['fast']['binary_sha256'],
+        build_receipt=str(attempt / 'build.json'), source_patch=str(attempt / 'source.patch'),
+        verified_at=time.time(),
+    )
+    save(attempt / 'ready.json', ready_payload)
     return dict(attempt=str(attempt), build_receipt=str(attempt / 'build.json'),
+                ready_receipt=str(attempt / 'ready.json'),
                 source_patch=str(attempt / 'source.patch'), binary=str(binary), git_sha=git_sha)
 
 
@@ -134,7 +142,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--remote', type=Path)
     parser.add_argument('--source', type=Path)
-    parser.add_argument('--node', choices=NODES, default='node033')
+    parser.add_argument('--node', choices=NODES, default='node030')
     parser.add_argument('--tag')
     parser.add_argument('--base', default='b54e9fed56de4df35523d1fa8d116aff44a32668')
     parser.add_argument('--unit-targets', nargs='+')

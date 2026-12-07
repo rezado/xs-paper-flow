@@ -20,25 +20,40 @@ import time
 from .common import ARCHIVE, ROOT, RUNTIME, check_population, digest, fast_eval_imports, load, save, sha256
 from .schemas import validate
 
-NODES = ('node033', 'node030', 'node042', 'node037', 'node041')
+FORBIDDEN_NODES = ('node033', 'node035')
+NODES = (
+    'node029', 'node030', 'node031', 'node032',
+    'node034', 'node036', 'node037', 'node038',
+    'node039', 'node040', 'node041', 'node042',
+)
+MAX_NODE_JOBS = 24
+MAX_POOL_JOBS = 240
 PROBE = '''import json,os,time
 from pathlib import Path
 def ticks(): return list(map(int,Path('/proc/stat').read_text().splitlines()[0].split()[1:9]))
 a=ticks(); time.sleep(1); b=ticks(); d=[y-x for x,y in zip(a,b)]
 mem={r.split(':')[0]:int(r.split()[1]) for r in Path('/proc/meminfo').read_text().splitlines()}
-jobs=[]; owned=[]; workers=[]
+uid=os.getuid()
+jobs=[]; own_jobs=[]; owned=[]; workers=[]
 for p in Path('/proc').glob('[0-9]*'):
  try:
-  if Path(p/'stat').read_text().split()[2]=='Z': continue
+  stat=Path(p/'stat').read_text()
+  rparen=stat.rfind(')')
+  if rparen<0 or stat[rparen+2:].split()[0]=='Z': continue
+  comm=Path(p/'comm').read_text().strip()
   command=(p/'cmdline').read_bytes().decode(errors='replace')
   argv=command.split(chr(0))
   if 'xs_paper_flow.runner' in argv and 'worker' in argv and 'xs-paper-flow-mvp-20261201' in command: workers.append(int(p.name))
-  exe=Path(p/'exe').resolve().name
-  if not exe.startswith('gem5.'): continue
-  jobs.append(int(p.name))
-  if 'xs-paper-flow-mvp-20261201' in command: owned.append(int(p.name))
- except (OSError,IndexError): pass
-print(json.dumps(dict(cpu_busy=1-(d[3]+d[4])/sum(d),available_gib=mem['MemAvailable']/1024**2,gem5_pids=jobs,task_pids=owned,task_worker_pids=workers)))
+  is_gem5=comm.startswith('gem5.') or (argv and Path(argv[0]).name.startswith('gem5.'))
+  if not is_gem5:
+   try: is_gem5=Path(p/'exe').resolve().name.startswith('gem5.')
+   except OSError: is_gem5=False
+  if not is_gem5: continue
+  pid=int(p.name); jobs.append(pid)
+  if p.stat().st_uid==uid: own_jobs.append(pid)
+  if 'xs-paper-flow-mvp-20261201' in command: owned.append(pid)
+ except (OSError,IndexError,ValueError): pass
+print(json.dumps(dict(cpu_busy=1-(d[3]+d[4])/sum(d),available_gib=mem['MemAvailable']/1024**2,gem5_pids=jobs,own_gem5_pids=own_jobs,task_pids=owned,task_worker_pids=workers)))
 '''
 
 
@@ -52,8 +67,8 @@ def task_slots(snapshots):
 
 
 def probe(node):
-    if node not in NODES:
-        raise ValueError('Only explicitly permitted compute nodes may be used')
+    if node in FORBIDDEN_NODES or node not in NODES:
+        raise ValueError(f'Node {node!r} is forbidden or not in permitted compute pool')
     try:
         p = subprocess.run(['ssh', '-oBatchMode=yes', '-oControlMaster=no', '-oControlPath=none', '-oConnectTimeout=10', node,
                             'python3 -'], input=PROBE, text=True, capture_output=True, timeout=25)
@@ -370,8 +385,8 @@ def start_detached_points(ledger_path, names, nodes=NODES):
 
 
 def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=64, selected=None):
-    if not 1 <= max_jobs <= 64:
-        raise ValueError('Total concurrency must be between 1 and 64')
+    if not 1 <= max_jobs <= MAX_POOL_JOBS:
+        raise ValueError(f'Total concurrency must be between 1 and {MAX_POOL_JOBS}')
     if not set(nodes) <= set(NODES):
         raise ValueError('Disallowed node (node035 is never permitted)')
     ledger_path = Path(ledger_path)

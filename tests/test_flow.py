@@ -101,7 +101,7 @@ class Fixture(unittest.TestCase):
                  identity=identity, parameter_args=[], checkpoint=str(checkpoint)), checkpoint_sha256=digest(point['id'])))
             log = folder / 'run.log'
             log.write_text('command line: ' + shlex.join(command) + '\nExiting @ tick 999 because a thread reached the max instruction count\n')
-            row = dict(id=point['id'], status='success', node='node033', returncode=0,
+            row = dict(id=point['id'], status='success', node='node030', returncode=0,
                  instructions=20000000, cycles=30000000, difftest_failures=0,
                  wall_seconds=100., ini=str(self.ini), ini_sha256=sha256(self.ini),
                  stats=str(stats), stats_sha256=sha256(stats), log=str(log),
@@ -223,11 +223,11 @@ class RunnerTests(Fixture):
                                          (.1, 99, 0, False), (.1, 500, 24, False)]:
             output = json.dumps(dict(cpu_busy=cpu, available_gib=mem, gem5_pids=list(range(count)), task_pids=[]))
             with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, output, '')):
-                self.assertEqual(runner.probe('node033')['admitted'], expected)
+                self.assertEqual(runner.probe('node030')['admitted'], expected)
 
     def test_concurrency_cap_rejected(self):
         with self.assertRaises(ValueError):
-            runner.evaluate(self.root / 'none', self.dataset, 1, max_jobs=65)
+            runner.evaluate(self.root / 'none', self.dataset, 1, max_jobs=241)
 
     def test_native_ini_flags(self):
         self.pair()
@@ -269,7 +269,7 @@ class RunnerTests(Fixture):
               patch.object(runner, 'collect'),
               patch.object(runner, 'revalidate', return_value=success),
               patch('time.sleep')):
-            result = runner.evaluate(path, self.dataset, 1, nodes=['node033'], max_jobs=1, selected=[name])
+            result = runner.evaluate(path, self.dataset, 1, nodes=['node030'], max_jobs=1, selected=[name])
         submitted.assert_called_once()
         self.assertEqual(result['launches'], [name])
         self.assertEqual(result['points'][0]['status'], 'success')

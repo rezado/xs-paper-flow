@@ -33,25 +33,52 @@ def subset(ledger, names):
     return result
 
 
+def canonical_run_key(identity, parameter_args):
+    """Order-invariant content identity for exact-once GEM5 scheduling."""
+    from .common import digest
+    normalized_args = sorted(str(a) for a in parameter_args)
+    return digest(dict(identity=identity, parameter_args=normalized_args))
+
+
+def _unexplained_winner(contributions, speedup_floor=.05, log_floor=.002):
+    max_speedup = max((p.get('speedup', 0.) for p in contributions if p.get('speedup') is not None), default=0.)
+    pos_log = sum(max(0., p.get('spec_log_contribution', 0.)) for p in contributions)
+    return max_speedup >= speedup_floor or pos_log >= log_floor
+
+
 def decision(tier, estimate, stress_gains, contributions):
-    """Fractions, not percent points; no statistical significance is claimed."""
+    """Fractions, not percent points; separates candidate rejection from route abandonment."""
     if estimate is None:
         raise ValueError('Missing complete benchmark estimate for this tier')
+    winner_signal = _unexplained_winner(contributions)
     if tier == 1:
         stop = estimate < -.002 and not any(gain > 0 for gain in stress_gains)
+        route_status = (
+            'continue_route_distill' if (stop and winner_signal)
+            else ('reject_candidate' if stop else 'promote')
+        )
         return dict(action='diagnose' if stop else 'tier2', threshold=-.002,
-                    reason='Tier1 loss with no positive stress point' if stop else 'Tier1 continuation condition satisfied')
+                    unexplained_winner=winner_signal, route_status=route_status,
+                    reason='Tier1 loss with unexplained positive slice; diagnose winner before abandoning route'
+                    if (stop and winner_signal)
+                    else ('Tier1 loss with no positive stress point' if stop else 'Tier1 continuation condition satisfied'))
     if tier == 2:
         positive = sum(max(0., p['spec_log_contribution']) for p in contributions)
         negative = -sum(min(0., p['spec_log_contribution']) for p in contributions)
         cancellation = min(positive, negative) > .002 and abs(positive - negative) < .25 * max(positive, negative)
         stop = estimate < 0 or cancellation
+        route_status = (
+            'continue_route_distill' if (stop and (winner_signal or cancellation))
+            else ('reject_candidate' if stop else 'promote')
+        )
         return dict(action='diagnose' if stop else 'tier3', threshold=0.,
                     positive_log_contribution=positive, negative_log_contribution=negative,
                     cancellation_floor=.002, cancellation_net_fraction=.25,
                     cancellation_trigger=cancellation,
+                    unexplained_winner=winner_signal, route_status=route_status,
                     reason='Tier2 regression or arithmetic cancellation' if stop else 'Tier2 nonnegative continuation')
-    return dict(action='full_complete', threshold=None, reason='All 145 native Full points completed')
+    return dict(action='full_complete', threshold=None, unexplained_winner=winner_signal,
+                route_status='complete', reason='All 145 native Full points completed')
 
 
 def fast_eval(args, receipt):

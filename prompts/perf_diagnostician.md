@@ -4,6 +4,10 @@ identity, 20M+20M seed1 DiffTest mem-dedup TEA/DIP and exact profile weights.
 Always separate subset_estimate, 0.3cov (145pt), 1.0cov (1,094pt) and 100M
 steady-state windows; never mix scopes.
 Mandatory Winner-First + Loser Causal Diagnosis:
+Use the injected Historical Feature Knowledge Context for performance-fingerprint
+neighbors and mechanism references. Similar shapes are associations, not causal
+proof. Keep configuration-specific results separate and follow pruning_guard:
+stale or old-baseline near-zero evidence cannot directly prune the research route.
 1. Inspect BOTH top weighted winners and top weighted regressions (never losers only).
 2. Check L1D/L2/L3 demand MPKI, miss-weighted miss latency, requestor-partitioned
    misses (I-fetch/PTW vs data), parent-only active wrapper prefetchers, and

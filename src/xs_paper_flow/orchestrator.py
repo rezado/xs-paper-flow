@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -27,7 +28,7 @@ AGENT_SCHEMA = {
 }
 
 
-def call_agent(role, context, workspace, output, response_schema=None):
+def call_agent(role, context, workspace, output, response_schema=None, history_context=None):
     if role not in ROLES:
         raise ValueError('Unknown role')
     output = Path(output).resolve()
@@ -35,6 +36,14 @@ def call_agent(role, context, workspace, output, response_schema=None):
     schema = output / 'response.schema.json'
     save(schema, response_schema or AGENT_SCHEMA)
     prompt = (ROOT / 'prompts' / (role + '.md')).read_text() + '\n\nTask context:\n' + context
+    history = None
+    if history_context is not None:
+        history = load(history_context) if isinstance(history_context, (str, Path)) else history_context
+        prompt += '\n\nHistorical Feature Knowledge Context:\n' + json.dumps(
+            history, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
+        if 'pruning_guard' in history:
+            prompt += ('\nPruning guard: do not prune using stale evidence or near-zero results on an old baseline. '
+                       'Verify activation and local effects on the target baseline; agent_auto_accept=false.\n')
     (output / 'prompt.md').write_text(prompt)
     command = ['codex', 'exec', '-C', str(workspace), '--sandbox',
                'workspace-write' if role == 'gem5_implementer' else 'read-only',
@@ -43,8 +52,11 @@ def call_agent(role, context, workspace, output, response_schema=None):
         result = subprocess.run(command, input=prompt, text=True, stdout=stream,
                                 stderr=subprocess.STDOUT,
                                 env=dict(os.environ, TMPDIR=str(RUNTIME), PYTHONDONTWRITEBYTECODE='1'))
-    save(output / 'invocation.json', dict(command=command, returncode=result.returncode,
-         prompt_sha256=sha256(output / 'prompt.md'), schema_sha256=sha256(schema)))
+    invocation = dict(command=command, returncode=result.returncode,
+         prompt_sha256=sha256(output / 'prompt.md'), schema_sha256=sha256(schema))
+    if history is not None:
+        invocation['history_context_sha256'] = digest(history)
+    save(output / 'invocation.json', invocation)
     if result.returncode:
         raise RuntimeError('Agent failed; inspect ' + str(output / 'events.log'))
     value = load(output / 'response.json')

@@ -5,7 +5,7 @@
 
 - **论文自动实现与评测**：论文规格 → 隔离实现 → Gate1 → 29/55/145 点递进评估 → 诊断适配 → 独立审计；支持断点恢复。
 - **历史性能 Feature 数据库**：汇总 RTL / GEM5 历史，按子系统、代码改动或性能指纹找相似优化、敏感程序与回退哨兵；查询无需新增仿真。
-- **离线可视化战报**：对照 OFF/v1/v2，展示正负贡献、TEA/DIP 归因及历史背景，导出自包含 HTML/SVG。
+- **离线可视化战报**：自动发现基线与候选变体，展示正负贡献、TEA/DIP 归因及历史背景，导出自包含 HTML/SVG。
 
 正式评测使用原生 20M warmup + 20M ROI、seed 1、DiffTest 和 mem-dedup。
 29/55 点成绩明确标为子集估计，未测值保留 `null`；所有流程保持 `agent_auto_accept=false`。
@@ -25,8 +25,31 @@ xs-hist --help
 也可免安装运行：`PYTHONPATH=src python3 -m xs_paper_flow --help`；
 `xs-hist ...` 等价于 `python3 -m xs_paper_flow history ...`。
 实际仿真需 GEM5、checkpoint/profile、REF、SSH 计算节点及 xs-perf；历史建库需已有
-历史数据源；战报生成需原始实验文件与分析工具。当前配置含原实验环境路径，使用前
+历史数据源；战报可仅用账本与诊断生成，完整 TEA/DIP 图表另需原件与分析工具。当前配置含原实验环境路径，使用前
 按[运行指南](docs/usage.md)配置，工具安装本身不包含这些数据与外部工程。
+
+## 新论文通用流程
+
+准备 `paper.json`（完整示例见[运行指南](docs/usage.md)），声明论文信息、基线、数据集、
+构建回执及 `variants`，然后执行：
+
+```bash
+xs-paper-flow init-paper --config paper.json
+xs-paper-flow flow --config experiments/stride-prefetch-lite/flow_config.json \
+  --state "$HOME/.tmp/xs-paper-flow/stride-state.json"
+# 也可单步执行：prior / freeze / gate1 / evaluate / diagnose / adapt / finalize
+xs-paper-flow paper-stage --experiment experiments/stride-prefetch-lite/experiment.json prior
+xs-paper-flow kb-context --mode prior --query "stride prefetch" --subsystem l2_cache_prefetch \
+  --output "$HOME/.tmp/xs-paper-flow/history_prior.json"
+xs-paper-flow report-pack --experiment-dir experiments/stride-prefetch-lite \
+  --output-dir "$HOME/.tmp/xs-paper-flow/stride-report" --variants off v1
+```
+
+立项与诊断阶段自动生成历史先验与性能指纹反查上下文；知识库优先探测本仓库
+`data/history_knowledge_contextual.sqlite`，再查 `data/history_knowledge.sqlite`，始终只读。
+缺库不阻断流程。旧基线近零、过期和未知机制证据不能直接用于剪枝。
+`report-pack` 支持两个或多个变体，自动选择代表赢家与退化点；缺原始 TEA/DIP
+文件时保留自包含 SVG 贡献图、CPI 与统计表。原有 Hawkeye MVP 命令保持兼容。
 
 ## 四条核心命令
 

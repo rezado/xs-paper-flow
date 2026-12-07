@@ -1,4 +1,4 @@
-"""Assemble a portable, offline visual report from completed OFF/v1/v2 evidence."""
+"""Assemble a portable offline visual report from measured paper evidence."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import csv
 from html import escape
 from html.parser import HTMLParser
 import importlib.util
+from itertools import combinations
 import json
 import math
 import os
@@ -64,47 +65,62 @@ def close(actual, expected, label):
 
 
 def model(summary, diagnoses, ledgers):
-    """Bind visible values to recorded summary and independently check raw CPI ratios."""
-    transitions = {f"{t['before']}-{t['after']}": t for t in summary['transitions']}
-    common = set(transitions['off-v1']['common_scope_points'])
+    """Bind comparisons to recorded scope and independently check raw CPI ratios."""
+    variants = list(ledgers)
+    base = summary.get('baseline_variant', 'off' if 'off' in ledgers else variants[0])
+    variants = [base, *[v for v in variants if v != base]]
+    pairs = list(combinations(variants, 2))
+    transitions = {f"{t['before']}-{t['after']}": t for t in summary['transitions']
+                   if t['before'] in variants and t['after'] in variants}
+    common = set(transitions[f'{base}-{variants[1]}']['common_scope_points'])
+    if not common:
+        raise ValueError('No common measured scope')
     points = {v: {p['id']: p for p in ledger['points'] if p['status'] == 'success'} for v, ledger in ledgers.items()}
-    for a, b in PAIRS:
+    for a, b in pairs:
         transition = transitions[f'{a}-{b}']
         if set(transition['common_scope_points']) != common or not common <= points[a].keys() & points[b].keys():
             raise ValueError('Report comparisons require the same recorded measured scope')
-    rows = []
-    for variant in ('v1', 'v2'):
+    for variant in variants[1:]:
         diagnosis = diagnoses[variant]
         if {r['id'] for r in diagnosis['contributions']} != common:
             raise ValueError('Diagnostic contributions differ from summary scope')
         for r in diagnosis['contributions']:
-            for side, label in (('off', 'before_cpi'), (variant, 'after_cpi')):
+            for side, label in ((base, 'before_cpi'), (variant, 'after_cpi')):
                 p = points[side][r['id']]
                 close(p['cycles'] / p['instructions'], r[label], f'{side}/{r["id"]} CPI')
-        close(math.expm1(math.fsum(r['spec_log_contribution'] for r in diagnosis['contributions'])),
-              transitions[f'off-{variant}']['metrics']['delta_spec06'], variant + ' log contributions')
+        expected = transitions[f'{base}-{variant}']['metrics']['delta_spec06']
+        if expected is not None:
+            close(math.expm1(math.fsum(r['spec_log_contribution'] for r in diagnosis['contributions'])),
+                  expected, variant + ' log contributions')
     grouped = {v: defaultdict(list) for v in diagnoses}
     for v, diagnosis in diagnoses.items():
         for row in diagnosis['contributions']:
             grouped[v][row['benchmark']].append(row)
-    for bm in sorted(grouped['v1']):
+    rows = []
+    for bm in sorted(grouped[variants[1]]):
         logs = {v: math.fsum(r['spec_log_contribution'] for r in grouped[v][bm]) for v in diagnoses}
-        n = len(grouped['v1'])
-        row = dict(benchmark=bm, points=[r['id'] for r in grouped['v1'][bm]])
-        for label, value in (('off-v1', logs['v1']), ('off-v2', logs['v2']), ('v1-v2', logs['v2'] - logs['v1'])):
-            row[label] = dict(log=value, speedup=math.expm1(value * n))
+        logs[base] = 0.
+        n = summary.get('benchmark_count', len(grouped[variants[1]]))
+        row = dict(benchmark=bm, points=[r['id'] for r in grouped[variants[1]][bm]])
+        for a, b in pairs:
+            value = logs[b] - logs[a]
+            row[f'{a}-{b}'] = dict(log=value, speedup=math.expm1(value * n))
         rows.append(row)
-    for a, b in PAIRS:
+    for a, b in pairs:
         label = f'{a}-{b}'
-        close(math.expm1(math.fsum(r[label]['log'] for r in rows)), transitions[label]['metrics']['delta_spec06'], label)
+        expected = transitions[label]['metrics']['delta_spec06']
+        if expected is not None:
+            close(math.expm1(math.fsum(r[label]['log'] for r in rows)), expected, label)
     return dict(transitions=transitions, benchmarks=rows, scope_points=sorted(common),
+                variants=variants, pairs=pairs, baseline_variant=base,
                 adaptation_checks=summary.get('adaptation_checks', {}), points=points)
 
 
 def run_tool(script, args, output, receipts):
     script = PERF / script
     command = [sys.executable, str(script), *map(str, args)]
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', TMPDIR=str(TEMP_ROOT), MPLCONFIGDIR=str(TEMP_ROOT / 'matplotlib'))
+    temp_root = Path(os.environ.get('TMPDIR', TEMP_ROOT))
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', TMPDIR=str(temp_root), MPLCONFIGDIR=str(temp_root / 'matplotlib'))
     reply = subprocess.run(command, capture_output=True, text=True, env=env)
     receipt = dict(command=command, script_sha256=sha256(script), returncode=reply.returncode,
                    stdout=reply.stdout, stderr=reply.stderr)
@@ -238,38 +254,41 @@ def waterfall(rows, label):
 
 
 def focus_page(name, data, output, receipts):
+    variants = data['variants']
+    if not data.get('external_charts', True):
+        return measured_focus_page(name, data, output)
     slug = name.replace('/', '-')
     folder = output / 'focus' / slug
     folder.mkdir(parents=True)
-    raw = {v: Path(data['points'][v][name]['stats']).parent for v in VARIANTS}
-    run_tool('03_hotspots/plot_tea.py', [*[raw[v] / 'stats.txt' for v in VARIANTS], '--labels', 'OFF', 'v1', 'v2', '--title', name + ' TEA', '-o', folder / 'tea.svg'], output, receipts)
-    run_tool('03_hotspots/analyze_dip.py', [*raw.values(), '--labels', *VARIANTS, '-o', folder / 'dip'], output, receipts)
+    raw = {v: Path(data['points'][v][name]['stats']).parent for v in variants}
+    run_tool('03_hotspots/plot_tea.py', [*[raw[v] / 'stats.txt' for v in variants], '--labels', *variants, '--title', name + ' TEA', '-o', folder / 'tea.svg'], output, receipts)
+    run_tool('03_hotspots/analyze_dip.py', [*raw.values(), '--labels', *variants, '-o', folder / 'dip'], output, receipts)
     run_tool('03_hotspots/plot_dip.py', [folder / 'dip', '--unit', 'cpi', '--title', name + ' DIP', '-o', folder / 'dip.svg'], output, receipts)
     pc_images = ''
     state_available = True
-    for v in VARIANTS:
+    for v in variants:
         with (raw[v] / 'system.cpu.tea.csv').open() as stream:
             state_available &= 'state' in next(csv.reader(stream))
         run_tool('03_hotspots/plot_tea.py', [raw[v] / 'system.cpu.tea.csv', '--view', 'pcs', '--top', '10', '--title', name + ' ' + v + ' TEA PCs', '-o', folder / f'tea-pcs-{v}.svg'], output, receipts)
         run_tool('03_hotspots/plot_dip.py', [folder / 'dip', '--view', 'pcs', '--run', v, '--unit', 'cpi', '--top', '10', '--title', name + ' ' + v + ' DIP PCs', '-o', folder / f'dip-pcs-{v}.svg'], output, receipts)
         pc_images += f'<div><h3>{v.upper()}</h3><img src="tea-pcs-{v}.svg" alt="{v} TEA Top PC"><img src="dip-pcs-{v}.svg" alt="{v} DIP Top PC"></div>'
     metrics = []
-    for v in VARIANTS:
+    for v in variants:
         p = data['points'][v][name]
         metrics.append([v, p['cycles'], p['instructions'], f"{p['cycles']/p['instructions']:.9f}"])
-    pcs = {v: {} for v in VARIANTS}
-    for v in VARIANTS:
+    pcs = {v: {} for v in variants}
+    for v in variants:
         with (output / 'analysis' / v / 'pcs.csv').open() as stream:
             pcs[v] = {r['pc']: r for r in csv.DictReader(stream) if r['workload'] == name.rsplit('/', 1)[0] and r['pc']}
-    selected = sorted(set().union(*(set(pcs[v]) for v in VARIANTS)), key=lambda pc: -max(float(pcs[v].get(pc, {}).get('DIP_overhead', 0)) for v in VARIANTS))[:12]
-    pc_rows = [[pc, *[f"{float(pcs[v].get(pc, {}).get('DIP_overhead', 0)):.7f}" for v in VARIANTS]] for pc in selected]
+    selected = sorted(set().union(*(set(pcs[v]) for v in variants)), key=lambda pc: -max(float(pcs[v].get(pc, {}).get('DIP_overhead', 0)) for v in variants))[:12]
+    pc_rows = [[pc, *[f"{float(pcs[v].get(pc, {}).get('DIP_overhead', 0)):.7f}" for v in variants]] for pc in selected]
     state_note = '已记录 state 列，可进一步使用 state-pcs。' if state_available else 'N/A：原始 TEA CSV 未记录 state 列，无法恢复 PC×状态图；下方 TEA Top PC 使用全部样本权重。'
-    body = f'<header><div class="eyebrow">TEA / DIP · REAL EVIDENCE</div><h1>{escape(name)}</h1><p>OFF → v1（L2+L3）→ v2（仅 L2），相同二进制与已完成 ROI。</p><a href="../../index.html#focus">返回总览</a></header><main><p class="note">{state_note} DIP 原因位与 TEA 事件位可重叠，二者不可相加。采样归因不等于可省周期；未提供 ELF 映射，PC 符号名为 N/A。</p><section><h2>实际分母</h2>{table(["版本", "周期", "退休指令", "CPI"], metrics)}</section><section><h2>退休状态与事件分布</h2><figure><img src="tea.svg" alt="TEA 状态和事件对比"><figcaption>左侧状态互斥；右侧事件权重允许重叠，分母为全部 TEA 样本。</figcaption></figure></section><section><h2>分派槽位瓶颈</h2><figure><img src="dip.svg" alt="DIP 瓶颈分解"><figcaption>period / renameWidth / 实际退休指令归一为估计 CPI；Pending 单列，采样残差保留。</figcaption></figure></section><section><h2>同地址 Top PC 对照</h2>{table(["PC", "OFF DIP overhead CPI", "v1", "v2"], pc_rows)}<p class="muted">从三侧完整表按最大 DIP overhead 选前 12；缺席地址的已测归因为 0。地址配对不证明动态因果；各版图按本版独立排序，纵轴尺度见各图。</p><div class="scroll"><div class="pc-grid">{pc_images}</div></div></section></main>'
+    body = f'<header><div class="eyebrow">TEA / DIP · REAL EVIDENCE</div><h1>{escape(name)}</h1><p>{escape(" / ".join(variants))}，相同二进制与已完成 ROI。</p><a href="../../index.html#focus">返回总览</a></header><main><p class="note">{state_note} DIP 原因位与 TEA 事件位可重叠，二者不可相加。采样归因不等于可省周期；未提供 ELF 映射，PC 符号名为 N/A。</p><section><h2>实际分母</h2>{table(["版本", "周期", "退休指令", "CPI"], metrics)}</section><section><h2>退休状态与事件分布</h2><figure><img src="tea.svg" alt="TEA 状态和事件对比"><figcaption>左侧状态互斥；右侧事件权重允许重叠，分母为全部 TEA 样本。</figcaption></figure></section><section><h2>分派槽位瓶颈</h2><figure><img src="dip.svg" alt="DIP 瓶颈分解"><figcaption>period / renameWidth / 实际退休指令归一为估计 CPI；Pending 单列，采样残差保留。</figcaption></figure></section><section><h2>同地址 Top PC 对照</h2>{table(["PC", *[v + " DIP overhead CPI" for v in variants]], pc_rows)}<p class="muted">从各变体完整表按最大 DIP overhead 选前 12；缺席地址的已测归因为 0。地址配对不证明动态因果；各版图按本版独立排序，纵轴尺度见各图。</p><div class="scroll"><div class="pc-grid">{pc_images}</div></div></section></main>'
     (folder / 'index.html').write_text(document(name, body), encoding='utf-8')
     return dict(id=name, page=f'focus/{slug}/index.html', tea_pc_state_available=state_available)
 
 
-def dashboard_bundle(output, ledgers):
+def dashboard_bundle(output, ledgers, pairs=PAIRS, title='', scope=SCOPE):
     # Import only the read-only consumer; never instantiate production services here.
     sys.dont_write_bytecode = True
     spec = importlib.util.spec_from_file_location('visual_tea_analysis', DASHBOARD / 'internal/tea_analysis.py')
@@ -277,7 +296,7 @@ def dashboard_bundle(output, ledgers):
     spec.loader.exec_module(tea)
     bundle = output / 'dashboard_bundle'
     jobs = {}
-    for a, b in PAIRS:
+    for a, b in pairs:
         label = f'{a}-{b}'
         source = output / 'xs_perf' / label
         tea.write_hotspots(output / 'analysis' / a, output / 'analysis' / b, source / 'pc-hotspots.json')
@@ -289,7 +308,7 @@ def dashboard_bundle(output, ledgers):
         identity = sha256(source / 'summary.json')[:32]
         query = dict(a=ledgers[a]['run_id'], b=ledgers[b]['run_id'], analysis='tea_dip')
         runs = [dict(id=ledgers[v]['run_id'], run_id=ledgers[v]['run_id'], backend='gem5',
-                     label=v, commit=ledgers[v]['identity']['git_sha'], config='Hawkeye ' + v + ' · ' + SCOPE,
+                     label=v, commit=ledgers[v]['identity']['git_sha'], config=title + ' ' + v + ' · ' + scope,
                      benchmark_type='subset_estimate', path='', available=False, metadata={}) for v in (a, b)]
         finished = (source / 'summary.json').stat().st_mtime
         jobs[label] = dict(id=identity, status='complete', stage='已载入离线子集结果', created_at=finished-audit['elapsed_seconds'], finished_at=finished,
@@ -347,7 +366,7 @@ def check_offline(root):
     return dict(passed=True, checked_documents=checked, checked_resources=resources, external_resources=0)
 
 
-def history_section(history):
+def history_section(history, paper_title=None):
     """Show selected history facts; keep full evidence outside the reading page."""
     if history is None:
         return ''
@@ -374,15 +393,18 @@ def history_section(history):
         # History fields ending in _pct already use percentage units.
         return None if value is None else format(value, '+.2f' if signed else '.1f') + '%'
 
+    paper_title = paper_title or 'Hawkeye'
     variants = history.get('variants', [])
     prior = history.get('historical_prior', {})
-    body += '<p class="note"><strong>29 点子集描述位置，非等价全量排名。</strong>Hawkeye v1 / v2 仅完成共同已测子集；GEM5 与 RTL 按平台、配置和历史证据分层展示，不合并排名，也不代表全量收益或签核。百分位从低到高，表示该层历史变化不高于本次子集变化的比例。</p>'
+    coverage = ' / '.join(str(n) for n in sorted({v.get('measured_points', 0) for v in variants}))
+    labels = ' / '.join(paper_title + ' ' + str(v.get('variant', 'N/A')) for v in variants)
+    body += f'<p class="note"><strong>{escape(coverage)} 点子集描述位置，非等价全量排名。</strong>{escape(labels)} 仅完成共同已测子集；GEM5 与 RTL 按平台、配置和历史证据分层展示，不合并排名，也不代表全量收益或签核。百分位从低到高，表示该层历史变化不高于本次子集变化的比例。</p>'
     body += '<div class="cards">'
     for variant in variants:
         delta = variant.get('delta_spec06_pct')
-        label = 'Hawkeye ' + str(variant.get('variant', 'N/A'))
+        label = paper_title + ' ' + str(variant.get('variant', 'N/A'))
         body += '<div class="card"><h3>' + escape(label) + '</h3><div class="metric ' + ('gain' if delta is not None and delta >= 0 else 'loss') + '">' + escape('N/A' if delta is None else f'{delta:+.3f}%'.replace('-', '−')) + '</div><p class="muted">' + escape(str(variant.get('measured_points', 'N/A'))) + ' 个已测点 · SPEC06 相对 OFF</p></div>'
-    body += '</div><h3>Hawkeye v1 / v2 在历史坐标系中的位置</h3>'
+    body += '</div><h3>' + escape(labels) + ' 在历史坐标系中的位置</h3>'
     cohort_labels = {'archive_conditions_unknown': '档案条件未核实', 'same_profile_history': '同 profile 历史',
                      'historical_provisional': '暂定历史证据'}
     rows = []
@@ -394,11 +416,11 @@ def history_section(history):
                 item = nearest[0]
                 neighbor = f"{item.get('title', 'N/A')} · {item.get('date', 'N/A')} · SPEC06 {pct(item.get('delta_spec06_pct')) or 'N/A'}"
             status = cohort.get('comparability_status')
-            rows.append(['Hawkeye ' + str(variant.get('variant', 'N/A')),
+            rows.append([paper_title + ' ' + str(variant.get('variant', 'N/A')),
                          cohort.get('platform'), cohort.get('config'), cohort_labels.get(status, status),
                          cohort.get('count'), pct(cohort.get('descriptive_percentile'), signed=False), neighbor])
     body += table(['候选', '平台', '配置', '历史分层', '历史样本数', '描述百分位（低→高）', '最近的历史 Feature / 变更'], rows)
-    body += '<p class="caption">样本数为历史变更条目数，各分层单独计数。同 profile 历史也不等于与本次 29 点子集直接可比。近邻按收益幅度接近选取；多提交区间表示共现，不能归因于单一 Feature。</p>'
+    body += '<p class="caption">样本数为历史变更条目数，各分层单独计数。同 profile 历史也不等于与本次子集直接可比。近邻按收益幅度接近选取；多提交区间表示共现，不能归因于单一 Feature。</p>'
     subsystem = history.get('subsystem', 'l2_cache_prefetch')
     body += '<h3>同模块历史护栏哨兵 · ' + escape(str(subsystem)) + '</h3>'
     sentinels = [r for r in prior.get('sentinels', []) if r.get('subsystem') == subsystem]
@@ -412,114 +434,198 @@ def history_section(history):
     rows = [[r.get('benchmark'), r.get('base_score'), r.get('ideal_score'), pct(r.get('gap_pct')),
              r.get('date'), r.get('dataset')] for r in ideals]
     body += table(['workload', 'kmhv3 评分', 'idealkmhv3 评分', '理想差距', '历史日期', '历史数据集'], rows)
-    body += '<p class="note">理想差距 = idealkmhv3 / kmhv3 − 1，来自整套理想配置；它不是 L2 模块独占、保证可达的优化空间，也不能当作 Hawkeye 的预期收益。</p>'
+    body += '<p class="note">理想差距 = idealkmhv3 / kmhv3 − 1，来自整套理想配置；它不是目标模块独占、保证可达的优化空间，也不能当作论文机制的预期收益。</p>'
     return body + original
 
 
+def measured_focus_page(name, data, output):
+    folder = output / 'focus' / name.replace('/', '-')
+    folder.mkdir(parents=True)
+    rows = [[v, data['points'][v][name]['cycles'], data['points'][v][name]['instructions'],
+             data['points'][v][name]['cycles'] / data['points'][v][name]['instructions']]
+            for v in data['variants']]
+    high = max(r[3] for r in rows)
+    bars = ''.join(f'<text x="12" y="{i*45+30}" font-size="14">{escape(r[0])}</text>'
+        f'<rect x="120" y="{i*45+12}" width="{400*r[3]/high:.3f}" height="24" fill="#145974"/>'
+        f'<text x="530" y="{i*45+30}" font-size="14">{r[3]:.6f}</text>' for i, r in enumerate(rows))
+    (folder / 'cpi.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 650 {len(rows)*45+12}">{bars}</svg>', encoding='utf-8')
+    body = f'<header><h1>{escape(name)}</h1><a href="../../index.html#focus">返回总览</a></header><main><section><h2>实测 CPI</h2><img src="cpi.svg" alt="各变体 CPI">{table(["变体", "周期", "退休指令", "CPI"], rows)}<p>原始 TEA/DIP 图表未启用或原件不可用；缺测归因保持未知。</p></section></main>'
+    (folder / 'index.html').write_text(document(name, body), encoding='utf-8')
+    return dict(id=name, page=f'focus/{name.replace("/", "-")}/index.html', preview='cpi.svg')
+
+
+def select_focus(experiment, diagnoses, data):
+    common = set(data['scope_points'])
+    if experiment.name == 'hawkeye' and set(FOCUS) <= common:
+        return list(FOCUS)
+    from .diagnostics import select_causal_points
+    def measured(rows):
+        names = [r if isinstance(r, str) else r['id'] for r in rows]
+        return [n for n in names if n in common]
+
+    ranked = []
+    for diagnosis in diagnoses.values():
+        explicit = measured(diagnosis.get('causal_points', []))
+        extremes = (measured(diagnosis.get('top_regressions', []))[:2] +
+                    measured(diagnosis.get('top_gains', []))[:2])
+        ranked.extend(explicit or extremes or measured(select_causal_points(
+            diagnosis.get('contributions', []), losers=2, winners=2)))
+    return list(dict.fromkeys(ranked))[:4]
+
+
 def overview(data, focus, history):
-    rows = data['benchmarks']
+    rows, pairs = data['benchmarks'], data['pairs']
+    title = data.get('title', '论文实测战报')
+    scope = data.get('scope', f'{len(data["scope_points"])} 个共同实测点 / 无全量签核')
     cards, links = '', ''
-    for a, b in PAIRS:
+    for a, b in pairs:
         label = f'{a}-{b}'
         t = data['transitions'][label]
         value = t['metrics']['delta_spec06']
-        cards += f'<div class="card"><div>{a.upper()} → {b.upper()}</div><div class="metric {"gain" if value >= 0 else "loss"}">{percent(value)}</div><p class="muted">SPEC06 同点子集几何均值<br>INT {percent(t["metrics"].get("delta_specint"))} · FP {percent(t["metrics"].get("delta_specfp"))}</p></div>'
-        links += f'<a href="xs_perf/{label}/report.html">{a.upper()} → {b.upper()} 差异报告</a>'
+        cards += f'<div class="card"><div>{escape(a)} → {escape(b)}</div><div class="metric {"gain" if value is not None and value >= 0 else "loss"}">{percent(value)}</div><p class="muted">SPEC06 同点几何均值<br>INT {percent(t["metrics"].get("delta_specint"))} · FP {percent(t["metrics"].get("delta_specfp"))}</p></div>'
+        if data.get('external_charts'):
+            links += f'<a href="xs_perf/{escape(label)}/report.html">{escape(a)} → {escape(b)} 差异报告</a>'
     checks = [r for r in data['adaptation_checks'].get('rows', []) if r.get('expected_direction')]
-    hits = sum(r['matched'] is True for r in checks)
-    metric_labels = {
-        'cpi': '每指令周期数（CPI，越低越快）',
-        'l3_command_demand_mpki': 'L3 需求缺失率（MPKI）',
-        'tea_ST_LLC_weight_per_retired': 'TEA 等 LLC 权重（ST_LLC/指令）',
-        'dip_LDQ_slots_per_retired': 'DIP 加载队列阻塞（LDQ 槽位/指令）',
-    }
-    dir_labels = {'decrease': '预期下降', 'increase': '预期上升'}
-    check_rows = [[r['id'] + ' · ' + metric_labels.get(r['metric'], r['metric']), *[f'{r[k]:.3f}' if r.get(k) is not None else None for k in ('baseline', 'control', 'candidate')], dir_labels.get(r['expected_direction'], r['expected_direction']), '命中' if r['matched'] is True else '未命中' if r['matched'] is False else 'N/A'] for r in checks]
-    focus_cards = ''.join(f'<div class="card"><h3><a href="{r["page"]}">{escape(r["id"])}</a></h3><p>OFF / v1 / v2 状态、事件与 Top PC</p><a href="{r["page"]}"><img src="focus/{r["id"].replace("/", "-")}/tea.svg" alt="{escape(r["id"])} TEA 三侧预览"></a></div>' for r in focus)
-    history_html = history_section(history)
-    details = [[r['benchmark'], *[percent(r[f'{a}-{b}']['speedup']) for a, b in PAIRS], f"{100*r['off-v1']['log']:+.6f}"] for r in rows]
-    plots = ''.join(f'<div class="plot" data-pair="{a}-{b}" {"hidden" if i else ""}>{waterfall(rows, f"{a}-{b}")}</div>' for i, (a, b) in enumerate(PAIRS))
-    body = f'''<header><div class="eyebrow">XS PAPER FLOW / HAWKEYE / MEASURED EVIDENCE</div><h1>收益与回退，一眼看清</h1><p>v2 恢复 L3 LRU 后相对 v1 改善，但仍低于 OFF。正负贡献、层级隔离预测与真实 TEA/DIP 图表组成同一条可追溯证据链。</p><nav><a href="#contribution">逐程序贡献</a><a href="#prediction">预测核对</a><a href="#focus">TEA / DIP 图解</a>{('<a href="#history">历史坐标系</a>' if history_html else '')}<a href="#artifacts">原始产物与看板</a></nav></header><div class="ribbon">{SCOPE} · 候选仅完成 29 / 145 点 · 不自动采纳</div><main><div class="cards">{cards}</div>
-<section id="contribution"><span class="pill">29 个程序 · 正负项完整保留</span><h2>为什么有明显局部收益，整体仍然回退？</h2><p>OFF→v1 中，milc {percent(next(r for r in rows if r['benchmark']=='milc')['off-v1']['speedup'],1)}、bwaves {percent(next(r for r in rows if r['benchmark']=='bwaves')['off-v1']['speedup'],1)} 的收益，被 mcf {percent(next(r for r in rows if r['benchmark']=='mcf')['off-v1']['speedup'],1)}、gobmk {percent(next(r for r in rows if r['benchmark']=='gobmk')['off-v1']['speedup'],1)} 等回退抵消。</p><div class="controls"><label for="pair">比较</label><select id="pair"><option value="off-v1">OFF → v1</option><option value="off-v2">OFF → v2</option><option value="v1-v2">v1 → v2</option></select><span class="muted">悬停/聚焦柱条查看精确值；无脚本时仍显示 OFF→v1。</span></div><div class="scroll"><div class="waterfall">{plots}</div></div><p id="budget" class="note"></p><p class="caption">所有程序柱均从 0 线出发（绿柱向上为加速，红柱向下为变慢，灰线为无变化），右侧“总计”柱为全部 29 个程序对冲后的整套 SPEC06 净变化；仅幅度 ≥0.25% 的柱直接标数字，悬停任意柱可看精确值。</p><details><summary>查看全部 29 程序数值</summary>{table(['程序', 'OFF→v1', 'OFF→v2', 'v1→v2', 'OFF→v1 log×100'], details)}</details></section>
-<section id="prediction"><span class="pill">v1 → v2 · {hits}/{len(checks)} 命中</span><h2>层级隔离后的预测核对</h2><p>v1：四个 L2 slice 与 L3 使用 Hawkeye。v2：仅四个 L2 slice 使用 Hawkeye，L3 恢复 LRU；12 位 PC 索引及其余控制保持一致。mcf 的四个定向预测均有实测依据。</p>{table(['切片 / 指标', 'OFF', 'v1 控制', 'v2 候选', '预测方向', '核对'], check_rows)}<p class="note">L3 MPKI 是命令分类 demand miss / 实际退休指令 ×1000。ST_LLC 为样本权重/退休指令，LDQ 为槽位/退休指令，均不等于物理停顿周期。联合方向命中支持这次适配；缺 PC / 预取污染的精确因果仍未证明。gobmk 的前端与 Drained 代价持续。</p></section>
-<section id="focus"><h2>从现象下钻到瓶颈与 PC</h2><p class="muted">图表由 xs-perf 的 plot_tea / analyze_dip / plot_dip 直接读取真实输出生成。TEA PC×状态为 N/A（原始 CSV 无 state 列）；总体 PC 热点可用。</p><div class="grid">{focus_cards}</div></section>
-<section id="artifacts"><h2>原始可视化产物与安全看板对接</h2><div class="links">{links}<a href="narrative/index.html">五段连续叙事报告</a><a href="dashboard.html">内部看板启动与协议说明</a><a href="evidence/mvp_summary.json">原始 mvp_summary.json</a><a href="manifest.json">来源与哈希清单</a><a href="offline_audit.json">离线链接检查</a></div><p class="muted">本目录不依赖 CDN、fetch 或运行服务；Windows 解压/复制整个目录后双击 index.html。看板独立预览复用现有前端，默认 127.0.0.1:18062；不改生产服务。</p></section>{history_html}<section><h2>证据范围</h2><p>OFF 有 145 点；v1、v2 各 29 点。这里比较同一已测点集，覆盖 29 个 benchmark，不能替代候选完整 145 点签核。TEA/DIP 为不同采样记账，事件/原因位允许重叠。物理面积、功耗、时序与完整 PPA 为 N/A。</p><p>所有指标绑定已落盘 summary、diagnosis 与原始 stats 哈希；本次仅进行离线解析和绘图，新增仿真 0，编译 0。</p></section></main>'''
+    prediction = ''
+    if checks:
+        check_rows = [[r['id'], r['metric'], r.get('baseline'), r.get('control'), r.get('candidate'),
+                       r['expected_direction'], r.get('matched')] for r in checks]
+        prediction = '<section id="prediction"><h2>预测核对</h2>' + table(
+            ['切片', '指标', '基线', '控制', '候选', '预期方向', '命中'], check_rows) + '</section>'
+    focus_cards = ''
+    for r in focus:
+        preview = r.get('preview', 'tea.svg')
+        page = escape(r['page'])
+        image = escape(str(Path(r['page']).parent / preview))
+        focus_cards += f'<div class="card"><h3><a href="{page}">{escape(r["id"])}</a></h3><p>{escape(" / ".join(data["variants"]))} 实测对照</p><a href="{page}"><img src="{image}" alt="{escape(r["id"])} 实测预览"></a></div>'
+    history_html = history_section(history, title)
+    labels = [f'{a}-{b}' for a, b in pairs]
+    details = [[r['benchmark'], *[percent(r[k]['speedup']) for k in labels]] for r in rows]
+    plots = ''.join(f'<div class="plot" data-pair="{escape(label)}" {"hidden" if i else ""}>{waterfall(rows, label)}</div>' for i, label in enumerate(labels))
+    options = ''.join(f'<option value="{escape(a+"-"+b)}">{escape(a)} → {escape(b)}</option>' for a, b in pairs)
+    first = labels[0]
+    winners = sorted(rows, key=lambda r: -r[first]['speedup'])[:2]
+    losers = sorted(rows, key=lambda r: r[first]['speedup'])[:2]
+    narrative = '；'.join(escape(r['benchmark']) + ' ' + percent(r[first]['speedup'], 1)
+                         for r in list({r['benchmark']: r for r in [*winners, *losers]}.values()))
+    body = f'''<header><div class="eyebrow">XS PAPER FLOW / MEASURED EVIDENCE</div><h1>{escape(title)}</h1><p>{escape(" / ".join(data["variants"]))} · {len(data["scope_points"])} 个共同实测点。正负贡献与诊断证据可追溯。</p><nav><a href="#contribution">逐程序贡献</a>{('<a href="#prediction">预测核对</a>' if prediction else '')}<a href="#focus">代表切片</a>{('<a href="#history">历史上下文</a>' if history_html else '')}<a href="#artifacts">原始产物</a></nav></header><div class="ribbon">{escape(scope)} · 不自动采纳</div><main><div class="cards">{cards}</div>
+<section id="contribution"><span class="pill">{len(rows)} 个已测程序 · 正负项完整保留</span><h2>实测收益与回退贡献</h2><p>{escape(first)}：{narrative}。</p><div class="controls"><label for="pair">比较</label><select id="pair">{options}</select></div><div class="scroll"><div class="waterfall">{plots}</div></div><p id="budget" class="note"></p><p class="caption">柱高为可加的 suite log 贡献；程序自身 speedup 不可相加。缺少全程序覆盖时，贡献和不代表套件总分。</p><details><summary>查看全部程序数值</summary>{table(['程序', *labels], details)}</details></section>{prediction}
+<section id="focus"><h2>代表赢家与退化切片</h2><p class="muted">TEA 与 DIP 分开记账，事件/原因允许重叠；采样归因不等于可省周期。原件不可用时展示 ledger 的 CPI。</p><div class="grid">{focus_cards}</div></section>
+<section id="artifacts"><h2>原始产物与离线审计</h2><div class="links">{links}<a href="evidence/mvp_summary.json">实验摘要</a><a href="manifest.json">来源与哈希清单</a><a href="offline_audit.json">离线链接检查</a>{('<a href="narrative/index.html">连续叙事报告</a><a href="dashboard.html">内部看板预览</a>' if data.get('external_charts') else '')}</div><p class="muted">复制整个目录后直接打开 index.html；资源不依赖网络或运行服务。</p></section>{history_html}<section><h2>证据范围</h2><p>{escape(scope)}。未测物理面积、功耗、时序保持 N/A。仅离线解析与绘图，新增仿真 0、编译 0。</p></section></main>'''
     budgets = {}
-    for a, b in PAIRS:
+    for a, b in pairs:
         label = f'{a}-{b}'
         pos = 100 * math.fsum(r[label]['log'] for r in rows if r[label]['log'] > 0)
         neg = 100 * math.fsum(r[label]['log'] for r in rows if r[label]['log'] < 0)
         budgets[label] = f'正贡献 {pos:+.6f}，负贡献 {neg:+.6f}，净 log×100 {pos+neg:+.6f} → 套件收益 {percent(data["transitions"][label]["metrics"]["delta_spec06"],6)}'
-    script = 'const budgets=' + json.dumps(budgets, ensure_ascii=False) + ';const pair=document.getElementById("pair");function update(){document.querySelectorAll(".plot").forEach(p=>p.hidden=p.dataset.pair!==pair.value);document.getElementById("budget").textContent=budgets[pair.value]}pair.addEventListener("change",update);update();'
-    return document('Hawkeye 实测可视化战报', body, script=script)
+    script = 'const budgets=' + json.dumps(budgets, ensure_ascii=False).replace('<', '\\u003c') + ';const pair=document.getElementById("pair");function update(){document.querySelectorAll(".plot").forEach(p=>p.hidden=p.dataset.pair!==pair.value);document.getElementById("budget").textContent=budgets[pair.value]}pair.addEventListener("change",update);update();'
+    return document(title + ' · 实测可视化战报', body, script=script)
 
 
-def build_pack(experiment_dir, output_dir, history_context=None):
+def build_pack(experiment_dir, output_dir, history_context=None, variants=None, focus_points=None):
     experiment, output = Path(experiment_dir).resolve(), Path(output_dir).resolve()
-    summary = load(experiment / 'mvp_summary.json')
-    ledgers = {v: load(experiment / v / 'eval_ledger.json') for v in VARIANTS}
-    diagnoses = {v: load(experiment / v / 'diagnostics/diagnosis.json') for v in ('v1', 'v2')}
-    for v in VARIANTS:
-        if load(experiment / v / 'audit_verdict.json')['passed'] is not True:
-            raise ValueError('Input experiment audit failed: ' + v)
+    summary_path = experiment / 'experiment_summary.json'
+    if not summary_path.exists():
+        summary_path = experiment / 'mvp_summary.json'
+    summary = load(summary_path)
+    config = load(experiment / 'experiment.json') if (experiment / 'experiment.json').exists() else {}
+    spec = load(experiment / 'paper_spec.json') if (experiment / 'paper_spec.json').exists() else {}
+    variants = list(variants or summary.get('variants') or config.get('variants') or
+                    sorted(p.name for p in experiment.iterdir() if (p / 'eval_ledger.json').exists()))
+    base = summary.get('baseline_variant', config.get('baseline_variant', 'off' if 'off' in variants else variants[0]))
+    if len(variants) < 2 or base not in variants or len(variants) != len(set(variants)):
+        raise ValueError('Report requires a baseline and at least one distinct candidate')
+    variants = [base, *[v for v in variants if v != base]]
+    ledgers = {v: load(experiment / v / 'eval_ledger.json') for v in variants}
+    diagnoses = {v: load(experiment / v / 'diagnostics/diagnosis.json') for v in variants[1:]}
+    audit_paths = [experiment / v / 'audit_verdict.json' for v in variants]
+    if any(load(p)['passed'] is not True for p in audit_paths):
+        raise ValueError('Input experiment audit failed')
+    summary = dict(summary, baseline_variant=base)
     data = model(summary, diagnoses, ledgers)
-    history = load(history_context) if history_context else None
+    data['title'] = spec.get('title') or summary.get('title') or summary.get('paper_id', experiment.name)
+    counts = []
+    for v in variants:
+        population = len(ledgers[v].get('population', [])) or summary.get('variants', {}).get(v, {}).get('population_points')
+        counts.append(f'{v}: {len(data["points"][v])} / {population if population is not None else "未知"} 点')
+    full = summary.get('full_signoff', False) and all(load(p).get('full_signoff', False) for p in audit_paths)
+    data['scope'] = '；'.join(counts) + (' / 全量审计通过' if full else ' / 子集或不完整证据，无全量签核')
+    checks_path = experiment / 'adaptation_checks.json'
+    if checks_path.exists():
+        data['adaptation_checks'] = load(checks_path)
+    history = load(history_context) if isinstance(history_context, (str, Path)) else history_context
+    tools = ['02_triage/analyze_ci.py', '02_triage/compare_ci.py', '03_hotspots/plot_tea.py',
+             '03_hotspots/analyze_dip.py', '03_hotspots/plot_dip.py', '05_reporting/build_insight_report.py']
+    external = (config.get('use_xs_perf', True) and all((PERF / t).is_file() for t in tools)
+                and (DASHBOARD / 'internal/tea_analysis.py').is_file()
+                and all(p.get('stats') and p.get('ini') and p.get('log') and all(
+                    (Path(p['stats']).parent / name).is_file() for name in
+                    ('stats.txt', 'config.ini', 'system.cpu.tea.csv', 'system.cpu.dip.csv'))
+                    for v in variants for name, p in data['points'][v].items() if name in data['scope_points']))
+    data['external_charts'] = bool(external)
     profile_path = ARCHIVE / 'json/checkpoints_cov0.3.json'
-    if sha256(profile_path) != summary['identity']['profile_sha256']:
+    if external and sha256(profile_path) != summary['identity']['profile_sha256']:
         raise ValueError('Canonical profile differs from recorded experiment identity')
-    profile = load(profile_path)
     output.mkdir(parents=True, exist_ok=False)
     (output / 'evidence').mkdir()
-    input_files = [experiment / 'mvp_summary.json']
-    for v in VARIANTS:
-        input_files += [experiment / v / 'eval_ledger.json', experiment / v / 'audit_verdict.json']
-        shutil.copyfile(experiment / v / 'audit_verdict.json', output / 'evidence' / f'{v}-audit_verdict.json')
-    for v in ('v1', 'v2'):
-        source = experiment / v / 'diagnostics/diagnosis.json'
-        input_files.append(source)
-        shutil.copyfile(source, output / 'evidence' / f'{v}-{source.name}')
-    shutil.copyfile(experiment / 'mvp_summary.json', output / 'evidence/mvp_summary.json')
-    if history_context:
-        input_files.append(Path(history_context))
+    input_files = [summary_path, *audit_paths, *[experiment / v / 'eval_ledger.json' for v in variants],
+                   *[experiment / v / 'diagnostics/diagnosis.json' for v in variants[1:]]]
+    for p in (experiment / 'experiment.json', experiment / 'paper_spec.json', checks_path,
+              experiment / 'adaptation_narrative_zh.json'):
+        if p.exists():
+            input_files.append(p)
+    for v, source in zip(variants, audit_paths):
+        shutil.copyfile(source, output / 'evidence' / f'{v}-audit_verdict.json')
+    for v in variants[1:]:
+        shutil.copyfile(experiment / v / 'diagnostics/diagnosis.json', output / 'evidence' / f'{v}-diagnosis.json')
+    shutil.copyfile(summary_path, output / 'evidence/mvp_summary.json')
+    if history is not None:
+        if isinstance(history_context, (str, Path)):
+            input_files.append(Path(history_context))
         save(output / 'evidence/history_context.json', history)
-    manifest = dict(scope=SCOPE, full_signoff=False, simulations_started=0, compilations_started=0,
-        inputs=[dict(path=str(p), sha256=sha256(p)) for p in [*input_files, profile_path]], raw_sources=[],
-        adapter='CI completion marker and exit_status derived from successful ledger receipts; raw files unchanged. Profile weights conditional on observed points; raw CPI and suite-log independently checked.')
-    receipts = []
-    TEMP_ROOT.mkdir(parents=True, exist_ok=True)
-    (output / 'analysis').mkdir()
-    (output / 'xs_perf').mkdir()
-    with tempfile.TemporaryDirectory(prefix='ci-adapter-', dir=TEMP_ROOT) as temp:
-        for v in VARIANTS:
-            archive = Path(temp) / v
-            manifest['raw_sources'].extend(ci_archive(ledgers[v], data['scope_points'], diagnoses['v1'], profile, archive))
-            run_tool(Path(__file__).with_name('visual_ci.py'), [archive, '--engine', PERF / '02_triage/analyze_ci.py', '--output', output / 'analysis' / v], output, receipts)
-        for a, b in PAIRS:
-            label = f'{a}-{b}'
-            run_tool('02_triage/compare_ci.py', [output / 'analysis' / a, output / 'analysis' / b, '--output', output / 'xs_perf' / label], output, receipts)
-            comparison = load(output / 'xs_perf' / label / 'summary.json')
-            close(comparison['overall_geomean_IPC_gain_pct'] / 100, data['transitions'][label]['metrics']['delta_spec06'], label + ' compare_ci')
-    focus = [focus_page(name, data, output, receipts) for name in FOCUS if all(name in data['points'][v] for v in VARIANTS)]
-    jobs = dashboard_bundle(output, ledgers)
-    narrative = dict(title='Hawkeye：从整体回退到层级隔离验证', context=SCOPE,
-        evidence=[dict(id=v, summary=f'evidence/{v}-diagnosis.json', audit=f'evidence/{v}-audit_verdict.json') for v in ('v1', 'v2')],
-        sections=dict(performance=dict(text='同二进制 OFF / v1 / v2，所有候选成绩均为已测子集估计。', metrics=[dict(label=v+' SPEC06', value=dict(evidence=v, pointer='/metrics/delta_spec06'), unit='ratio') for v in ('v1','v2')]),
-            bottleneck='mcf 的 LLC 等待与 LDQ 压力在 v1 增加，v2 回落；gobmk 的前端与 Drained 信号仍在。TEA、DIP 分开记账。',
-            problem='L3 Hawkeye 的访问流适配是假设。missing-PC 与 Request-prefetch 的精确因果缺少逐请求证据，保持未知。',
-            solution='v1→v2 仅把 Hawkeye target 从 both 改为 l2，恢复 L3 LRU。四个 L2 slice 与 12 位 PC 索引保持。',
-            validation='四个 mcf 定向预测全部命中；v2 相对 v1 改善，但仍低于 OFF。正负贡献完整保留；无全量签核。'),
-        charts=[dict(path=f'xs_perf/{a}-{b}/performance-diff.svg', section='performance', caption=f'{a} → {b}，全部已测程序') for a,b in PAIRS],
-        contributions=[dict(label=r['benchmark'], value=r['off-v1']['log'], unit='suite-log') for r in data['benchmarks']], contribution_unit='suite-log（可加）',
-        limitations='29/145 点；未测候选全 profile、物理 PPA 和逐请求污染因果。TEA PC×state 缺列为 N/A；不自动采纳。')
-    save(output / 'narrative_spec.json', narrative)
-    run_tool('05_reporting/build_insight_report.py', ['--spec', output / 'narrative_spec.json', '--output', output / 'narrative'], output, receipts)
+    manifest = dict(scope=data['scope'], full_signoff=bool(full), agent_auto_accept=False,
+        variants=variants, pairs=data['pairs'], external_charts=bool(external), simulations_started=0,
+        compilations_started=0, inputs=[dict(path=str(p), sha256=sha256(p)) for p in input_files], raw_sources=[])
+    receipts, jobs = [], {}
+    if external:
+        profile = load(profile_path)
+        manifest['inputs'].append(dict(path=str(profile_path), sha256=sha256(profile_path)))
+        temp_root = Path(os.environ.get('TMPDIR', TEMP_ROOT))
+        temp_root.mkdir(parents=True, exist_ok=True)
+        (output / 'analysis').mkdir()
+        (output / 'xs_perf').mkdir()
+        with tempfile.TemporaryDirectory(prefix='ci-adapter-', dir=temp_root) as temp:
+            for v in variants:
+                archive = Path(temp) / v
+                manifest['raw_sources'].extend(ci_archive(ledgers[v], data['scope_points'], diagnoses[variants[1]], profile, archive))
+                run_tool(Path(__file__).with_name('visual_ci.py'), [archive, '--engine', PERF / '02_triage/analyze_ci.py', '--output', output / 'analysis' / v], output, receipts)
+            for a, b in data['pairs']:
+                label = f'{a}-{b}'
+                run_tool('02_triage/compare_ci.py', [output / 'analysis' / a, output / 'analysis' / b, '--output', output / 'xs_perf' / label], output, receipts)
+                comparison = load(output / 'xs_perf' / label / 'summary.json')
+                close(comparison['overall_geomean_IPC_gain_pct'] / 100, data['transitions'][label]['metrics']['delta_spec06'], label + ' compare_ci')
+        jobs = dashboard_bundle(output, ledgers, data['pairs'], data['title'], data['scope'])
+        narrative = dict(title=data['title'] + '：实测贡献与诊断', context=data['scope'],
+            evidence=[dict(id=v, summary=f'evidence/{v}-diagnosis.json', audit=f'evidence/{v}-audit_verdict.json') for v in variants[1:]],
+            sections=dict(performance='各变体在共同点集上的实测比较；正负贡献完整保留。',
+                bottleneck='参见原始诊断、TEA/DIP 与代表切片；采样关联不证明因果。',
+                problem='检验论文机制在目标基线上的实测表现。',
+                solution='变体配置变化见实验配置和实现 manifest。', validation=data['scope']),
+            charts=[dict(path=f'xs_perf/{a}-{b}/performance-diff.svg', section='performance', caption=f'{a} → {b}') for a, b in data['pairs']],
+            contributions=[dict(label=r['benchmark'], value=r[f'{base}-{variants[1]}']['log'], unit='suite-log') for r in data['benchmarks']],
+            contribution_unit='suite-log（可加）', limitations='未测成本与因果保持未知；不自动采纳。')
+        save(output / 'narrative_spec.json', narrative)
+        run_tool('05_reporting/build_insight_report.py', ['--spec', output / 'narrative_spec.json', '--output', output / 'narrative'], output, receipts)
+        launch = f'python3 dashboard_bundle/serve_bundle.py --dashboard-root {DASHBOARD} --port 18062'
+        (output / 'dashboard.html').write_text(document('内部看板独立预览', '<header><h1>内部看板预览</h1><a href="index.html">返回总览</a></header><main><section><pre>' + escape(launch) + '</pre><a href="dashboard_bundle/README.md">协议与启动说明</a></section></main>'), encoding='utf-8')
+    names = focus_points if focus_points is not None else select_focus(experiment, diagnoses, data)
+    if not set(names) <= set(data['scope_points']):
+        raise ValueError('Focus points must be measured by every compared variant')
+    focus = [focus_page(name, data, output, receipts) for name in names]
     (output / 'index.html').write_text(overview(data, focus, history), encoding='utf-8')
-    launch = f'python3 dashboard_bundle/serve_bundle.py --dashboard-root {DASHBOARD} --port 18062'
-    dashboard_body = '<header><h1>内部看板独立预览</h1><a href="index.html">返回总览</a></header><main><section><h2>启动</h2><pre>' + escape(launch) + '</pre><p>在报告包目录执行，随后打开终端打印的三组比较地址。Ctrl-C 关闭并清理缓存。默认监听本机 127.0.0.1，可用 SSH 隧道访问；端口可改。</p><p>通过现有 Handler / tea_analysis.artifact 读取完成 job、所有差异 SVG/CSV 与 pc-hotspots.json；无需重建前端。脚本仅允许 GET，不运行分析任务。</p><p>生产服务没有公开的完成任务注册 API，本包注册到独立预览进程。node030:8002 的源码、缓存和进程均不修改。看板需要本机现有 dist-internal；离线图文阅读直接使用 index.html。</p><a href="dashboard_bundle/README.md">完整协议与目录说明</a></section></main>'
-    (output / 'dashboard.html').write_text(document('安全对接现有内部看板', dashboard_body), encoding='utf-8')
-    manifest.update(focus=focus, dashboard_jobs={k:v['id'] for k,v in jobs.items()}, numeric_checks=dict(passed=True, compared_transitions=3, measured_points=len(data['scope_points']), benchmark_count=len(data['benchmarks'])),
-                    tools=[dict(path=r['command'][1], sha256=r['script_sha256']) for r in receipts])
-    # Write link targets before checking the complete portable directory.
+    manifest.update(focus=focus, dashboard_jobs={k: v['id'] for k, v in jobs.items()},
+        numeric_checks=dict(passed=True, compared_transitions=len(data['pairs']), measured_points=len(data['scope_points']), benchmark_count=len(data['benchmarks'])),
+        tools=[dict(path=r['command'][1], sha256=r['script_sha256']) for r in receipts])
     save(output / 'manifest.json', manifest)
     save(output / 'offline_audit.json', {})
     audit = check_offline(output)

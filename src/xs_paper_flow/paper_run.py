@@ -245,7 +245,9 @@ def gate1(config):
         folder, path, impl_path = _paths(config, variant)
         points = list(dict.fromkeys(spec['stress_points'] + spec['guard_points'])) or load(path)['tiers']['1']
         candidate = runner.evaluate(path, dataset, 1, config['nodes'], config['max_jobs'], points)
-        verdict = auditor.audit(baseline, candidate, dataset, points,
+        scoped_candidate = evaluation.subset(candidate, points)
+        scoped_candidate['summary'] = diagnostics.score(dataset, baseline, scoped_candidate)[0]
+        verdict = auditor.audit(baseline, scoped_candidate, dataset, points,
             settings.get('declared_config_changes', []), load(base_impl), load(impl_path))
         activity = {}
         for name in settings.get('observer_counters', []):

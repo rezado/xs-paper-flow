@@ -12,7 +12,7 @@ python3 -m xs_paper_flow --help
 python3 -m unittest discover -s tests -v
 python3 -m xs_paper_flow init-db
 python3 -m xs_paper_flow query replacement
-python3 -m xs_paper_flow probe --nodes node033 node030
+python3 -m xs_paper_flow probe --nodes node030 node031
 ```
 
 也可在自有虚拟环境 `pip install -e .` 后直接使用模块或 `xs-paper-flow` 命令。
@@ -23,7 +23,7 @@ python3 -m xs_paper_flow probe --nodes node033 node030
 `data/performance.sqlite`，不进入 Git；来源哈希及原始行数在 `data/source_snapshot.json`。
 
 `runner.py` 通过 SSH 检查 CPU busy≤70%、内存≥100GiB、节点 GEM5<24，
-只允许 node033/030/042/037/041。全局控制器锁将本任务总并发限制到 64。
+只允许 `runner.NODES` 定义的 12 个计算节点，禁止 node033/node035。全局控制器锁将本任务总并发限制到 64。
 每个进程使用独立 `m5out/dramsim3`，原生 20M warmup+20M ROI、seed1、
 DiffTest、mem-dedup、单核 TEA/DIP；拒绝用短窗与 warmstate 代替正式结果。
 29-BM 初筛使用只读复用的 `bm_stratified_weight`；补 26 个缺失 workload

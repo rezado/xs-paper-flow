@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import math
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -14,8 +15,9 @@ from xs_paper_flow.__main__ import main
 
 class VisualPackTests(unittest.TestCase):
     def setUp(self):
-        visual.TEMP_ROOT.mkdir(parents=True, exist_ok=True)
-        self.tmp = tempfile.TemporaryDirectory(dir=visual.TEMP_ROOT)
+        temp_root = Path(os.environ.get('TMPDIR', visual.TEMP_ROOT))
+        temp_root.mkdir(parents=True, exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(dir=temp_root)
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
 

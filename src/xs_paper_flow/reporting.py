@@ -430,16 +430,20 @@ def xs_perf_report():
         raise ValueError('xs-perf reporting bridge failed: ' + receipt['stderr'])
 
 
-def ensure_cleanup():
+def ensure_cleanup(node=None):
+    if node is None:
+        node = runner.NODES[0]
+    if node in runner.FORBIDDEN_NODES or node not in runner.NODES:
+        raise ValueError(f'Node {node!r} is forbidden or not in permitted compute pool')
     path = EXPERIMENT / 'cleanup.json'
     if not path.exists():
         script = ROOT / 'scripts/cleanup_build_objects.py'
         remote = RUNTIME / script.name
         subprocess.run(['rsync', '-a', '-e', shlex.join(runner.SSH), str(script),
-                        'node033:' + str(remote)], check=True)
+                        node + ':' + str(remote)], check=True)
         command = ['env', 'PYTHONDONTWRITEBYTECODE=1', 'TMPDIR=' + str(RUNTIME),
                    'python3', str(remote), '--apply']
-        result = subprocess.run([*runner.SSH, 'node033', shlex.join(command)],
+        result = subprocess.run([*runner.SSH, node, shlex.join(command)],
                                 check=True, capture_output=True, text=True)
         save(path, json.loads(result.stdout))
     if load(path)['applied'] is not True:

@@ -68,7 +68,7 @@ def task_slots(snapshots):
 
 def probe(node):
     if node in FORBIDDEN_NODES or node not in NODES:
-        raise ValueError(f'Node {node!r} is forbidden or not in permitted compute pool')
+        raise ValueError(f'Node {node!r} is forbidden or not in permitted compute pool (node033 and node035 are never permitted)')
     try:
         p = subprocess.run(['ssh', '-oBatchMode=yes', '-oControlMaster=no', '-oControlPath=none', '-oConnectTimeout=10', node,
                             'python3 -'], input=PROBE, text=True, capture_output=True, timeout=25)
@@ -388,7 +388,7 @@ def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=64, selected=None
     if not 1 <= max_jobs <= MAX_POOL_JOBS:
         raise ValueError(f'Total concurrency must be between 1 and {MAX_POOL_JOBS}')
     if not set(nodes) <= set(NODES):
-        raise ValueError('Disallowed node (node035 is never permitted)')
+        raise ValueError('Disallowed node (node033 and node035 are never permitted)')
     ledger_path = Path(ledger_path)
     RUNTIME.mkdir(parents=True, exist_ok=True)
     with (RUNTIME / 'scheduler.lock').open('w') as lock:

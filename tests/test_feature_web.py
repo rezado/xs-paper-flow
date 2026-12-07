@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -21,7 +22,7 @@ from test_feature_db import evidence
 from xs_paper_flow import feature_db as f, feature_web as web, history_kb as h
 from xs_paper_flow.__main__ import main
 
-TEMP = Path.home()/'.tmp/feature-db-web-20261202'
+TEMP = Path(os.environ.get('TMPDIR', Path.home()/'.tmp/feature-db-web-20261202'))
 
 
 class FeatureWebTests(unittest.TestCase):

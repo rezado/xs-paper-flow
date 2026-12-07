@@ -5,6 +5,7 @@ from copy import deepcopy
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -14,7 +15,7 @@ from unittest.mock import patch
 from xs_paper_flow import history_kb as h, history_sources as sources
 from xs_paper_flow.__main__ import main
 
-TEMP = Path('/nfs/home/wujiabin/.tmp/paper-flow-v2-20261202/stream-h')
+TEMP = Path(os.environ.get('TMPDIR', '/nfs/home/wujiabin/.tmp/paper-flow-v2-20261202/stream-h'))
 
 
 def commit(sha, parent, day, title='perf(l2): tune prefetch'):

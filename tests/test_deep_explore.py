@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from xs_paper_flow import diagnostics, evaluation, runner
+from xs_paper_flow import diagnostics, evaluation, mvp, reporting, runner
 
 
 class DeepExploreFlowTests(unittest.TestCase):
@@ -18,8 +18,37 @@ class DeepExploreFlowTests(unittest.TestCase):
         self.assertEqual(len(runner.NODES), 12)
         for bad in ('node033', 'node035'):
             with patch('subprocess.run') as run:
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, 'node033.*node035'):
                     runner.probe(bad)
+                with self.assertRaisesRegex(ValueError, 'node033.*node035'):
+                    runner.evaluate(None, None, 1, nodes=[bad])
+                run.assert_not_called()
+
+    def test_mvp_defaults_use_permitted_compute_pool(self):
+        self.assertEqual(mvp.NODES, list(runner.NODES))
+        self.assertTrue(set(mvp.NODES).isdisjoint(runner.FORBIDDEN_NODES))
+
+    def test_cleanup_uses_default_or_explicit_permitted_node(self):
+        for node in (None, 'node030'):
+            with (self.subTest(node=node), tempfile.TemporaryDirectory() as tmp,
+                  patch.object(reporting, 'EXPERIMENT', Path(tmp)),
+                  patch('subprocess.run', return_value=subprocess.CompletedProcess(
+                      [], 0, '{"applied": true}', '')) as run):
+                reporting.ensure_cleanup(node)
+                self.assertEqual(run.call_count, 2)
+                rsync_node = run.call_args_list[0].args[0][-1].split(':')[0]
+                ssh_node = run.call_args_list[1].args[0][len(runner.SSH)]
+                expected = runner.NODES[0] if node is None else node
+                self.assertEqual(rsync_node, expected)
+                self.assertEqual(ssh_node, expected)
+                self.assertNotIn(ssh_node, runner.FORBIDDEN_NODES)
+                self.assertTrue(json.loads((Path(tmp) / 'cleanup.json').read_text())['applied'])
+
+    def test_cleanup_rejects_forbidden_or_out_of_pool_nodes_before_subprocess(self):
+        for node in (*runner.FORBIDDEN_NODES, 'open27'):
+            with self.subTest(node=node), patch('subprocess.run') as run:
+                with self.assertRaises(ValueError):
+                    reporting.ensure_cleanup(node)
                 run.assert_not_called()
 
     def test_probe_uses_comm_and_handles_spaces_in_stat(self):

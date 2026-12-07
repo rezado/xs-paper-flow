@@ -14,7 +14,7 @@ from .schemas import validate
 
 EXPERIMENT = ROOT / 'experiments/hawkeye'
 HAWKEYE = WORK / 'GEM5-wt-paperflow-hawkeye'
-NODES = ['node033', 'node030']
+NODES = list(runner.NODES)
 
 PROPOSAL_SCHEMA = {
     'type': 'object', 'additionalProperties': False,

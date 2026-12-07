@@ -528,6 +528,55 @@ def overview(data, focus, history):
     return document(title + ' · 实测可视化战报', body, script=script)
 
 
+def _scope_group_pack(experiment, output, summary_path, summary, ledgers, base, groups,
+                     history_context, focus_points):
+    """Keep mixed funnel scopes in separate, strictly checked chart packs."""
+    output.mkdir(parents=True, exist_ok=False)
+    (output / 'evidence').mkdir()
+    shutil.copyfile(summary_path, output / 'evidence/mvp_summary.json')
+    packed = []
+    for index, (points, candidates) in enumerate(groups.items(), 1):
+        directory = f'scope-{len(points)}-{index}'
+        variants = [base, *candidates]
+        result = build_pack(experiment, output / directory, history_context,
+                            variants=variants, focus_points=focus_points)
+        packed.append(dict(directory=directory, variants=variants, points=len(points),
+                           numeric_checks=result['numeric_checks']))
+    rows = [[v, sum(p['status'] == 'success' for p in l['points']),
+             len(l.get('population', [])) or None] for v, l in ledgers.items()]
+    links = ''.join('<li><a href="' + g['directory'] + '/index.html">' +
+                    escape(' / '.join(g['variants'])) + '</a>：' +
+                    str(g['points']) + ' 个共同已测点</li>' for g in packed)
+    title = summary.get('title') or summary.get('paper_id', experiment.name)
+    body = ('<header><h1>' + escape(title) + '</h1><p>不同漏斗覆盖分别作图</p></header><main>'
+            '<section><h2>按记录点集分组的比较</h2><p>每组保留原始点集、分数及校验。'
+            '跨组分数与贡献不能直接合并；重用同一基线结果不新增仿真。</p><ul>' + links +
+            '</ul></section><section><h2>各变体实际覆盖</h2>' +
+            table(['变体', '成功点数（含额外 Gate1 点）', '冻结总体点数'], rows) +
+            '</section><section><h2>原始证据</h2><a href="evidence/mvp_summary.json">'
+            '完整实验摘要与逐对照范围</a> · <a href="manifest.json">分组清单</a> · '
+            '<a href="offline_audit.json">离线检查</a><p>整体无全量签核；不自动采纳。'
+            '物理面积、功耗、时序未测。打包新增仿真0、编译0。</p></section></main>')
+    (output / 'index.html').write_text(document(title, body), encoding='utf-8')
+    checks = dict(passed=all(g['numeric_checks']['passed'] for g in packed),
+                  compared_scope_groups=len(packed),
+                  compared_transitions=sum(g['numeric_checks']['compared_transitions'] for g in packed))
+    manifest = dict(scope='Mixed recorded scopes; each chart group retains its own scope',
+        full_signoff=False, agent_auto_accept=False, variants=list(ledgers), scope_groups=packed,
+        numeric_checks=checks, simulations_started=0, compilations_started=0,
+        inputs=[dict(path=str(summary_path), sha256=sha256(summary_path)),
+                *[dict(path=str(output / g['directory'] / 'manifest.json'),
+                       sha256=sha256(output / g['directory'] / 'manifest.json')) for g in packed]],
+        report_builder_sha256=sha256(__file__))
+    save(output / 'manifest.json', manifest)
+    save(output / 'offline_audit.json', {})
+    audit = check_offline(output)
+    save(output / 'offline_audit.json', audit)
+    return dict(status='complete', output_dir=str(output), index=str(output / 'index.html'),
+                numeric_checks=checks, scope_groups=packed, offline_audit=audit,
+                simulations_started=0, compilations_started=0)
+
+
 def build_pack(experiment_dir, output_dir, history_context=None, variants=None, focus_points=None):
     experiment, output = Path(experiment_dir).resolve(), Path(output_dir).resolve()
     summary_path = experiment / 'experiment_summary.json'
@@ -548,6 +597,12 @@ def build_pack(experiment_dir, output_dir, history_context=None, variants=None, 
     if any(load(p)['passed'] is not True for p in audit_paths):
         raise ValueError('Input experiment audit failed')
     summary = dict(summary, baseline_variant=base)
+    groups = defaultdict(list)
+    for v in variants[1:]:
+        groups[tuple(sorted(r['id'] for r in diagnoses[v]['contributions']))].append(v)
+    if len(groups) > 1:
+        return _scope_group_pack(experiment, output, summary_path, summary, ledgers, base, groups,
+                                history_context, focus_points)
     data = model(summary, diagnoses, ledgers)
     data['title'] = spec.get('title') or summary.get('title') or summary.get('paper_id', experiment.name)
     counts = []

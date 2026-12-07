@@ -62,6 +62,50 @@ class VisualPackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'scope'):
             visual.model(summary, diagnoses, ledgers)
 
+    def test_pack_separates_recorded_scopes_without_changing_evidence(self):
+        summary, diagnoses, ledgers = self.evidence()
+        # Synthetic mixed-funnel fixture: v1 measures one point per BM;
+        # v2 measures two. Every chart still has all four fixture BMs.
+        for v in ('off', 'v2'):
+            copies = [dict(p, id=p['id'].replace('/1', '/2')) for p in ledgers[v]['points']]
+            ledgers[v]['points'] += copies
+        second = [dict(r, id=r['id'].replace('/1', '/2'),
+                       spec_log_contribution=r['spec_log_contribution']/2)
+                  for r in diagnoses['v2']['contributions']]
+        for row in diagnoses['v2']['contributions']:
+            row['spec_log_contribution'] /= 2
+        diagnoses['v2']['contributions'] += second
+        for transition in summary['transitions']:
+            if transition['before'] == 'off' and transition['after'] == 'v2':
+                transition['common_scope_points'] = [p['id'] for p in ledgers['v2']['points']]
+        summary.update(paper_id='synthetic-scope-fixture', benchmark_count=4,
+                       baseline_variant='off', full_signoff=False)
+        experiment = self.root/'experiment'
+        experiment.mkdir()
+        (experiment/'experiment.json').write_text(json.dumps(dict(
+            variants={v:{} for v in ledgers}, use_xs_perf=False)))
+        (experiment/'experiment_summary.json').write_text(json.dumps(summary))
+        for v, ledger in ledgers.items():
+            folder = experiment/v
+            folder.mkdir()
+            ledger['population'] = [p['id'] for p in ledgers['off']['points']]
+            (folder/'eval_ledger.json').write_text(json.dumps(ledger))
+            (folder/'audit_verdict.json').write_text(json.dumps(dict(passed=True, full_signoff=False)))
+            if v != 'off':
+                (folder/'diagnostics').mkdir()
+                (folder/'diagnostics/diagnosis.json').write_text(json.dumps(diagnoses[v]))
+        original = {p:p.read_bytes() for p in experiment.rglob('*') if p.is_file()}
+        result = visual.build_pack(experiment, self.root/'pack', focus_points=[])
+        self.assertTrue(result['offline_audit']['passed'])
+        self.assertEqual({g['points']:g['variants'] for g in result['scope_groups']},
+                         {4:['off','v1'], 8:['off','v2']})
+        self.assertEqual(original, {p:p.read_bytes() for p in original})
+        # Splitting valid scopes must not relax the original within-group guard.
+        summary['transitions'][1]['common_scope_points'].pop()
+        (experiment/'experiment_summary.json').write_text(json.dumps(summary))
+        with self.assertRaisesRegex(ValueError, 'scope'):
+            visual.build_pack(experiment, self.root/'invalid-pack', focus_points=[])
+
     def test_offline_check_accepts_inline_svg_and_local_nested_resources(self):
         (self.root/'img').mkdir()
         (self.root/'img/chart.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"><defs><path id="p"/></defs><use href="#p"/></svg>')

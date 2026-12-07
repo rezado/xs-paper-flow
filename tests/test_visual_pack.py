@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from itertools import combinations
+import json
 import math
 import os
 from pathlib import Path
@@ -171,6 +172,32 @@ class VisualPackTests(unittest.TestCase):
         (self.root/'stats.txt').write_text(stats(20000000, 19999979))
         with self.assertRaisesRegex(ValueError, 'endpoint'):
             roi_endpoint(self.root)
+
+    def test_ci_adapter_preserves_partial_input_weights(self):
+        # Input A covers 25% of 200 instructions; B covers 75% of 100.
+        # The CI consumer normalizes points within each input before merging.
+        raw = self.root/'raw'
+        raw.mkdir()
+        for name in ('stats.txt', 'config.ini', 'system.cpu.tea.csv', 'system.cpu.dip.csv', 'run.log'):
+            (raw/name).write_text('synthetic weighting fixture\n')
+        points = []
+        for name in ('bm_a/1', 'bm_b/1'):
+            point = dict(id=name, status='success', returncode=0)
+            for key, file in (('stats', 'stats.txt'), ('ini', 'config.ini'), ('log', 'run.log')):
+                point[key] = str(raw/file)
+                point[key+'_sha256'] = visual.sha256(raw/file)
+            points.append(point)
+        ledger = dict(points=points, variant='off', run_id='fixture', parameter_args=[],
+                      identity=dict(git_sha='a'*40, ref='fixture-ref'))
+        diagnosis = dict(contributions=[dict(id='bm_a/1', full_profile_weight=1/6),
+                                        dict(id='bm_b/1', full_profile_weight=1/4)])
+        visual.ci_archive(ledger, [p['id'] for p in points], diagnosis,
+                          {'bm_a': dict(insts='200'), 'bm_b': dict(insts='100')}, self.root/'archive')
+        profile = json.loads((self.root/'archive/cluster.json').read_text())
+        total = sum(p['insts'] for p in profile.values())
+        ratio = sum(profile[wl]['insts']/total * cpi
+                    for wl, cpi in (('bm_a', 2), ('bm_b', .5)))
+        self.assertAlmostEqual(ratio, 1.1)
 
 
 if __name__ == '__main__':

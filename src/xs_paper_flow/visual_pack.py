@@ -131,13 +131,22 @@ def ci_archive(ledger, names, diagnosis, profile, output):
     """Translate successful ledger receipts, retaining raw counters and original logs."""
     records = {p['id']: p for p in ledger['points']}
     weights = {r['id']: r['full_profile_weight'] for r in diagnosis['contributions']}
+    benchmark_lengths = defaultdict(float)
+    for wl, data in profile.items():
+        benchmark_lengths[wl.split('_')[0]] += float(data['insts'])
+    covered_lengths = defaultdict(float)
+    for name in names:
+        wl = name.rsplit('/', 1)[0]
+        covered_lengths[wl] += weights[name] * benchmark_lengths[wl.split('_')[0]]
     cluster, sources = {}, []
     for name in names:
         p = records[name]
         if p['status'] != 'success' or p['returncode'] != 0:
             raise ValueError('Cannot adapt an unsuccessful point: ' + name)
         wl, pt = name.rsplit('/', 1)
-        cluster.setdefault(wl, dict(insts=profile[wl]['insts'], points={}))['points'][pt] = weights[name]
+        # The CI consumer renormalizes each input's points. Preserve its
+        # observed mass when it subsequently combines inputs by length.
+        cluster.setdefault(wl, dict(insts=round(covered_lengths[wl]), points={}))['points'][pt] = weights[name]
         dest = output / 'spec_all' / f'{wl}_{pt}'
         dest.mkdir(parents=True)
         raw = Path(p['stats']).parent
@@ -150,13 +159,15 @@ def ci_archive(ledger, names, diagnosis, profile, output):
             if sha256(p[key]) != p[key + '_sha256']:
                 raise ValueError(f'Changed raw {key}: {name}')
         sources.append(dict(id=name, variant=ledger['variant'], status=p['status'], returncode=p['returncode'],
+                            profile_weighting=dict(canonical_input_instructions=profile[wl]['insts'],
+                                covered_input_instruction_mass=covered_lengths[wl]),
                             files=[dict(path=str(f), sha256=sha256(f)) for f in files]))
     save(output / 'cluster.json', cluster)
     (output / 'checkpoints.lst').write_text(''.join(f'{name.replace("/", "_")}\n' for name in names), encoding='utf-8')
     metadata = dict(workflow_run_id=ledger['run_id'], run_number=ledger['variant'], commit=ledger['identity']['git_sha'],
                     ref_so=ledger['identity']['ref'], checkpoint_root=str(ARCHIVE),
                     resolved_extra_args=' '.join(ledger['parameter_args']),
-                    benchmark_type='subset_estimate; conditional observed weights; no full signoff')
+                    benchmark_type='subset_estimate; cluster input lengths are covered canonical profile mass, not ROI counts; no full signoff')
     (output / 'metadata.txt').write_text(''.join(f'{k}: {v}\n' for k, v in metadata.items()), encoding='utf-8')
     return sources
 

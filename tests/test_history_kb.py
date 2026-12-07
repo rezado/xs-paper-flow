@@ -15,7 +15,7 @@ from unittest.mock import patch
 from xs_paper_flow import history_kb as h, history_sources as sources
 from xs_paper_flow.__main__ import main
 
-TEMP = Path(os.environ.get('TMPDIR', '/nfs/home/wujiabin/.tmp/paper-flow-v2-20261202/stream-h'))
+TEMP = Path(os.environ.get('TMPDIR', Path.home() / '.tmp/xs-paper-flow-tests'))
 
 
 def commit(sha, parent, day, title='perf(l2): tune prefetch'):
@@ -291,6 +291,27 @@ class HistoryKBTests(unittest.TestCase):
             self.assertEqual(h.main(['rank-experiment', '--summary', str(summary_path), '--subsystem',
                 'l2_cache_prefetch', '--db', str(self.path), '--output', str(path), '--json']), 0)
         self.assertEqual(json.loads(path.read_text())['scope_kind'], 'common_measured_subset')
+
+    def test_history_report_is_independent_and_optional_experiment_is_generic(self):
+        c = self.build()
+        build = dict(database=str(self.path), bytes=self.path.stat().st_size,
+                     since='2026-06-02', as_of='2026-12-02')
+        standalone = self.root / 'standalone'
+        h.export_report(c, standalone, {}, build)
+        self.assertTrue((standalone / 'history_kb_report.md').is_file())
+        self.assertFalse((standalone / 'history_context.json').exists())
+        summary = self.root / 'summary.json'
+        summary.write_text(json.dumps(dict(paper_id='branch-queue', subsystem='bpu', full_signoff=False,
+            transitions=[], variants=dict(v1=dict(measured_points=29, full_signoff=False,
+                metrics=dict(delta_spec06=-.01, delta_specint=-.02, delta_specfp=.005))))))
+        report = self.root / 'with-experiment'
+        h.export_report(c, report, dict(experiment_summary=str(summary)), build)
+        context = json.loads((report / 'history_context.json').read_text())
+        self.assertEqual(context['subsystem'], 'bpu')
+        self.assertEqual(context['paper_id'], 'branch-queue')
+        text = (report / 'history_kb_report.md').read_text()
+        self.assertIn('当前实验在历史坐标系中的位置', text)
+        self.assertNotIn('Hawkeye', text)
 
     def test_dataset_migration_is_kept_but_excluded_from_feature_prior(self):
         data = snapshot()

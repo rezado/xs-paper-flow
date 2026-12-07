@@ -30,6 +30,7 @@ MAX_NODE_JOBS = 24
 MAX_POOL_JOBS = 240
 PROBE = '''import json,os,time
 from pathlib import Path
+task_root=str(Path(os.environ.get('XS_RUNTIME_DIR', __TASK_RUNTIME__)).expanduser().resolve())
 def ticks(): return list(map(int,Path('/proc/stat').read_text().splitlines()[0].split()[1:9]))
 a=ticks(); time.sleep(1); b=ticks(); d=[y-x for x,y in zip(a,b)]
 mem={r.split(':')[0]:int(r.split()[1]) for r in Path('/proc/meminfo').read_text().splitlines()}
@@ -43,7 +44,7 @@ for p in Path('/proc').glob('[0-9]*'):
   comm=Path(p/'comm').read_text().strip()
   command=(p/'cmdline').read_bytes().decode(errors='replace')
   argv=command.split(chr(0))
-  if 'xs_paper_flow.runner' in argv and 'worker' in argv and 'xs-paper-flow-mvp-20261201' in command: workers.append(int(p.name))
+  if 'xs_paper_flow.runner' in argv and 'worker' in argv and task_root in command: workers.append(int(p.name))
   is_gem5=comm.startswith('gem5.') or (argv and Path(argv[0]).name.startswith('gem5.'))
   if not is_gem5:
    try: is_gem5=Path(p/'exe').resolve().name.startswith('gem5.')
@@ -51,10 +52,10 @@ for p in Path('/proc').glob('[0-9]*'):
   if not is_gem5: continue
   pid=int(p.name); jobs.append(pid)
   if p.stat().st_uid==uid: own_jobs.append(pid)
-  if 'xs-paper-flow-mvp-20261201' in command: owned.append(pid)
+  if task_root in command: owned.append(pid)
  except (OSError,IndexError,ValueError): pass
 print(json.dumps(dict(cpu_busy=1-(d[3]+d[4])/sum(d),available_gib=mem['MemAvailable']/1024**2,gem5_pids=jobs,own_gem5_pids=own_jobs,task_pids=owned,task_worker_pids=workers)))
-'''
+'''.replace('__TASK_RUNTIME__', repr(str(RUNTIME)))
 
 
 def reserved_slots(sample):

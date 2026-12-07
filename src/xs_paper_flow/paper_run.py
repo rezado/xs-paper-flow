@@ -1,16 +1,35 @@
 """Parameter-driven paper stages using the existing measured-evidence contracts."""
 
 from itertools import combinations
+import os
 from pathlib import Path
+import re
+from urllib.parse import unquote, urlsplit
 
-from . import auditor, diagnostics, evaluation, kb_bridge, orchestrator, runner
-from .common import ROOT, load, save, sha256
+from . import auditor, diagnostics, evaluation, orchestrator, runner
+from .common import ROOT, digest, environment, load, save, sha256
 from .schemas import validate
 
 
 def _config(experiment):
     config = load(experiment) if isinstance(experiment, (str, Path)) else dict(experiment)
+    for key in ('paper_id', 'title'):
+        if not config.get(key):
+            raise ValueError('Missing required field / 缺少必填项: ' + key)
+    if Path(config['paper_id']).name != config['paper_id'] or config['paper_id'] in ('.', '..'):
+        raise ValueError('paper_id must be a directory name')
+    config.setdefault('subsystem', 'auto')
+    config.setdefault('experiment_dir', 'experiments/' + config['paper_id'])
+    config.setdefault('use_history_db', False)
+    if not isinstance(config['use_history_db'], bool):
+        raise ValueError('use_history_db must be true or false')
     config.setdefault('baseline_variant', 'off')
+    variants = {config['baseline_variant']: dict(args=[], declared_config_changes=[], observer_counters=[])}
+    for name, settings in config.get('variants', {}).items():
+        variants[name] = dict(args=settings) if isinstance(settings, list) else dict(settings)
+        for key in ('args', 'declared_config_changes', 'observer_counters'):
+            variants[name].setdefault(key, [])
+    config['variants'] = variants
     config.setdefault('nodes', list(runner.NODES))
     config.setdefault('max_jobs', 64)
     config.setdefault('common_args', [])
@@ -18,15 +37,25 @@ def _config(experiment):
     config.setdefault('query', config['title'])
     if not config['nodes'] or any(n in runner.FORBIDDEN_NODES or n not in runner.NODES for n in config['nodes']):
         raise ValueError('Nodes must belong to the permitted runner pool')
-    if config['baseline_variant'] not in config['variants'] or len(config['variants']) < 2:
-        raise ValueError('Declare a baseline and at least one candidate variant')
     for name in config['variants']:
         if not name or Path(name).name != name or name in ('.', '..'):
             raise ValueError('Variant names must be directory names')
     if config.get('agent_auto_accept', False) is not False:
         raise ValueError('agent_auto_accept must remain false')
     config['agent_auto_accept'] = False
+    env = environment()
+    for key in ('dataset', 'baseline_ledger', 'worktree', 'build_info'):
+        if not config.get(key) and env.get('XS_' + key.upper()):
+            config[key] = env['XS_' + key.upper()]
+    for key in ('experiment_dir', 'dataset', 'baseline_ledger', 'worktree', 'build_info', 'history_db'):
+        if config.get(key):
+            config[key] = str((ROOT / Path(config[key]).expanduser()).resolve())
     return config
+
+
+def _portable(path):
+    """Store filesystem paths relative to the repository, including local inputs."""
+    return os.path.relpath((ROOT / Path(path).expanduser()).resolve(), ROOT)
 
 
 def _paths(config, variant):
@@ -35,16 +64,26 @@ def _paths(config, variant):
 
 
 def init_paper(config):
-    config = _config(config)
-    for key in ('experiment_dir', 'worktree', 'dataset', 'baseline_ledger', 'build_info'):
-        config[key] = str(Path(config[key]).resolve())
-    history = kb_bridge.resolve_history_db(config.get('history_db'))
-    config['history_db'] = str(history) if history else config.get('history_db')
+    supplied = load(config) if isinstance(config, (str, Path)) else dict(config)
+    config = _config(supplied)
     experiment = Path(config['experiment_dir'])
+    stored = dict(supplied, paper_id=config['paper_id'], title=config['title'],
+                  subsystem=config['subsystem'], experiment_dir=_portable(experiment),
+                  use_history_db=config['use_history_db'], agent_auto_accept=False)
+    if 'variants' in supplied:
+        stored['variants'] = config['variants']
+    if not config['use_history_db']:
+        stored.pop('history_db', None)
+    for key in ('worktree', 'dataset', 'baseline_ledger', 'build_info', 'history_db'):
+        if stored.get(key):
+            stored[key] = _portable(config[key])
+    if stored.get('paper') and _is_paper_path(stored['paper']):
+        stored['paper'] = _portable(stored['paper'])
     experiment.mkdir(parents=True, exist_ok=False)
-    save(experiment / 'experiment.json', config)
+    save(experiment / 'experiment.json', stored)
     spec = dict(schema_version=1, paper_id=config['paper_id'], title=config['title'],
-        venue_year='', authors=[], sources=[], target_subsystem=config['subsystem'],
+        venue_year='', authors=[], sources=[stored['paper']] if stored.get('paper') else [],
+        target_subsystem=config['subsystem'],
         observations=[], hypothesis='', expected_signals=[], stress_points=[], guard_points=[],
         hardware_bits={'complete_hardware_bits': None}, claims={},
         declared_config_changes=sorted({p for v in config['variants'].values()
@@ -52,30 +91,102 @@ def init_paper(config):
         agent_auto_accept=False)
     spec.update(config.get('paper_spec', {}))
     save(experiment / 'paper_spec.json', validate('paper_spec', spec))
-    candidates = [v for v in config['variants'] if v != config['baseline_variant']]
+    # Stable receipts let AI add candidate variants after reading the paper.
     plan = [
-        ('prior', [dict(path=str(experiment / 'paper_spec.json'), contract='paper_spec'),
-                   dict(path=str(experiment / 'history_prior.json'))]),
-        ('freeze', [dict(path=str(_paths(config, v)[2]), contract='impl_manifest') for v in config['variants']]),
-        ('gate1', [dict(path=str(_paths(config, v)[0] / 'gate1_audit.json'), contract='audit_verdict') for v in candidates]),
-        ('evaluate', [dict(path=str(_paths(config, v)[0] / 'funnel/funnel.json')) for v in candidates]),
-        ('diagnose', [dict(path=str(_paths(config, v)[0] / 'diagnostics/diagnosis.json'), contract='diagnosis') for v in candidates]),
-        ('adapt', [dict(path=str(experiment / 'adaptation.json'))]),
-        ('finalize', [dict(path=str(experiment / 'audit_verdict.json'), contract='audit_verdict')]),
+        ('spec', [dict(path='paper_spec.json', contract='paper_spec'), dict(path='spec_receipt.json')]),
+        ('freeze', [dict(path='freeze_receipt.json')]),
+        ('gate1', [dict(path='gate1_audit.json', contract='audit_verdict')]),
+        ('evaluate', [dict(path='evaluate_receipt.json')]),
+        ('diagnose', [dict(path='diagnose_receipt.json')]),
+        ('adapt', [dict(path='adaptation.json')]),
+        ('finalize', [dict(path='audit_verdict.json', contract='audit_verdict')]),
     ]
+    for _, evidence in plan:
+        for item in evidence:
+            item['path'] = _portable(experiment / item['path'])
     stages = [dict(name=name, commands=[['python3', '-m', 'xs_paper_flow', 'paper-stage',
-                '--experiment', str(experiment / 'experiment.json'), action]], evidence=evidence)
+                '--experiment', _portable(experiment / 'experiment.json'), action]], evidence=evidence)
               for name, (action, evidence) in zip(orchestrator.STAGES, plan)]
     stages[-1]['allow_subset_report'] = True
-    save(experiment / 'flow_config.json', dict(workspace=str(ROOT), require_spec_approval=False,
+    save(experiment / 'flow_config.json', dict(workspace='.', require_spec_approval=False,
                                              stages=stages))
-    prior(config)
+    if config['use_history_db']:
+        prior(config)
     return dict(experiment=str(experiment / 'experiment.json'),
                 flow_config=str(experiment / 'flow_config.json'), agent_auto_accept=False)
 
 
+def _is_paper_path(paper):
+    return not urlsplit(paper).scheme and paper.lower().endswith('.pdf')
+
+
+def start(request):
+    request = dict(request)
+    paper = request.get('paper', '').strip()
+    if not paper:
+        raise ValueError('start requires --paper or request.json paper / 请提供论文或优化想法')
+    request['paper'] = paper
+    if not request.get('title'):
+        source = urlsplit(paper)
+        request['title'] = ((unquote(Path(source.path).stem) or source.netloc).replace('_', ' ').replace('-', ' ')
+                            if source.scheme or _is_paper_path(paper) else paper.splitlines()[0][:64])
+    if not request.get('paper_id'):
+        request['paper_id'] = re.sub(r'[^\w-]+', '-', request['title'].lower()).strip('-_') or 'paper-' + digest(paper)[:8]
+    result = init_paper(request)
+    config = load(result['experiment'])
+    experiment = Path(result['experiment']).parent
+    nodes = ', '.join(runner.NODES)
+    task = f'''# AI 接手任务书：{config['title']}
+
+用户输入：
+- 论文 / PDF / 链接 / 想法：{config['paper']}
+- 标题：{config['title']}
+- 实验 ID：{config['paper_id']}
+- 目标与约束：{config.get('goal') or '由 AI 根据论文制定可证伪目标'}
+- 子系统：{config['subsystem']}（auto 由 AI 阅读后填写）
+
+自主完成以下 5 步，通用手册见 prompts/ai_entrypoint.md：
+1. 阅读论文和作者实现，核对真实香山目标子系统；补齐 paper_spec.json 的来源、假设、
+   expected_signals、stress_points、guard_points、硬件状态成本，未知数值保持 null。
+2. 在获准的隔离实现工作树中实现、编译并测试，记录真实 build_info.json：git_sha、
+   binary、build_receipt、source_patch；回执须含成功的 unit_build 和 unit_tests。
+3. 解析环境变量或仓库 env.json，补齐 experiment.json 的 worktree、dataset、
+   baseline_ledger、build_info、config_script；声明 off 及 v1 等 variants 的真实 args、
+   declared_config_changes、observer_counters。可修改 subsystem、query、common_args、
+   nodes、max_jobs、use_xs_perf；保留 paper_id 和 experiment_dir，使流程路径稳定。
+4. 执行 flow_config.json 的七阶段 spec → freeze → gate1 → evaluate → diagnose → adapt → finalize。
+   从仓库根运行：xs-paper-flow flow --config {_portable(experiment / 'flow_config.json')} \\
+     --state {_portable(experiment / 'flow_state.json')}
+   只有 off 占位时禁止正式评测；先补候选。29/55 点为子集估计，不能全量签核。
+5. 复核原始证据和独立审计，执行 xs-paper-flow report-pack \\
+     --experiment-dir {config['experiment_dir']} --output-dir reports/{config['paper_id']}
+   产出可离线打开的战报，交付限制与待人工审阅项。
+
+执行纪律：
+- 12 节点合规池：{nodes}；严禁向 node033 / node035 调度任何仿真。
+- 遵循 runner 的准入、并发和正式 20M+20M、seed1、DiffTest、mem-dedup、TEA/DIP 契约。
+- agent_auto_accept=false 始终不变；子集 full_signoff=false；不自动接受优化结论。
+- Feature 数据库默认关闭；当前 use_history_db={str(config['use_history_db']).lower()}。
+  仅用户显式 use_history_db=true 或 --with-history-db 时参考可选历史上下文。
+  history_db 可在显式启用后指定；旧基线近零或过期证据不能直接剪枝。
+- 原始基线与证据只读，所有实现与测量在获准目录内进行；遵守用户当前执行限制。
+'''
+    (experiment / 'ai_task.md').write_text(task)
+    return dict(result, ai_task=str(experiment / 'ai_task.md'))
+
+
+def spec(config):
+    experiment = Path(config['experiment_dir'])
+    validate('paper_spec', load(experiment / 'paper_spec.json'))
+    result = dict(passed=True, contract='paper_spec', agent_auto_accept=False)
+    save(experiment / 'spec_receipt.json', result)
+    return result
+
+
 def prior(config):
-    context = kb_bridge.build_prior_context(config['query'], config['subsystem'],
+    from . import kb_bridge
+    subsystem = None if config['subsystem'] == 'auto' else config['subsystem']
+    context = kb_bridge.build_prior_context(config['query'], subsystem,
         config.get('files'), config.get('history_db'))
     save(Path(config['experiment_dir']) / 'history_prior.json', context)
     return context
@@ -175,19 +286,24 @@ def diagnose(config):
     experiment = Path(config['experiment_dir'])
     spec, dataset = load(experiment / 'paper_spec.json'), load(config['dataset'])
     baseline = load(_paths(config, config['baseline_variant'])[1])
-    contexts = {}
+    results, contexts = {}, {}
     for variant in config['variants']:
         if variant == config['baseline_variant']:
             continue
         folder, path, _ = _paths(config, variant)
         result = diagnostics.diagnose(spec, dataset, baseline, load(path), folder / 'diagnostics',
                                       use_xs_perf=config.get('use_xs_perf'))
-        context = kb_bridge.build_diagnosis_context(result, config['subsystem'], config['query'],
-                                                   config.get('history_db'))
-        save(folder / 'diagnostics/diagnosis_history_context.json', context)
-        contexts[variant] = context
-    save(experiment / 'diagnosis_history_context.json', dict(variants=contexts, agent_auto_accept=False))
-    return contexts
+        results[variant] = result
+        if config.get('use_history_db') is True:
+            from . import kb_bridge
+            subsystem = None if config['subsystem'] == 'auto' else config['subsystem']
+            context = kb_bridge.build_diagnosis_context(result, subsystem, config['query'],
+                                                       config.get('history_db'))
+            save(folder / 'diagnostics/diagnosis_history_context.json', context)
+            contexts[variant] = context
+    if config.get('use_history_db') is True:
+        save(experiment / 'diagnosis_history_context.json', dict(variants=contexts, agent_auto_accept=False))
+    return results
 
 
 def adapt(config):
@@ -253,9 +369,29 @@ def finalize(config):
     return summary
 
 
-STAGES = dict(prior=prior, freeze=freeze, gate1=gate1, evaluate=evaluate,
+STAGES = dict(spec=spec, prior=prior, freeze=freeze, gate1=gate1, evaluate=evaluate,
               diagnose=diagnose, adapt=adapt, finalize=finalize)
 
 
 def run_stage(experiment, stage):
-    return STAGES[stage](_config(experiment))
+    config = _config(experiment)
+    required = dict(freeze=('worktree', 'dataset', 'baseline_ledger', 'build_info'),
+                    gate1=('dataset', 'baseline_ledger'), evaluate=('dataset',),
+                    diagnose=('dataset',), finalize=('dataset',)).get(stage, ())
+    for key in required:
+        if not config.get(key) or not Path(config[key]).exists():
+            raise ValueError(f'{stage}: Missing {key} / 缺少 {key}，请补齐 experiment.json 或 XS_{key.upper()} / env.json')
+    if stage not in ('spec', 'prior') and len(config['variants']) < 2:
+        raise ValueError('Declare at least one candidate variant / 请在 variants 中补充 v1 等候选')
+    result = STAGES[stage](config)
+    if stage in ('freeze', 'evaluate', 'diagnose'):
+        save(Path(config['experiment_dir']) / (stage + '_receipt.json'), result)
+    if stage == 'gate1':
+        verdict = dict(next(iter(result.values())))
+        verdict.update(passed=all(v['passed'] for v in result.values()),
+                       full_signoff=all(v['full_signoff'] for v in result.values()),
+                       checks={v: audit['passed'] for v, audit in result.items()},
+                       evidence=[str(_paths(config, v)[0] / 'gate1_audit.json') for v in result],
+                       errors=[e for audit in result.values() for e in audit['errors']])
+        save(Path(config['experiment_dir']) / 'gate1_audit.json', validate('audit_verdict', verdict))
+    return result

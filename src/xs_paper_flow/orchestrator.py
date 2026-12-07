@@ -65,12 +65,12 @@ def call_agent(role, context, workspace, output, response_schema=None, history_c
     return value
 
 
-def check_stage(index, stage):
+def check_stage(index, stage, workspace=ROOT):
     evidence = stage['evidence']
     if not evidence:
         raise ValueError('Every stage needs reviewable evidence')
     for item in evidence:
-        path = Path(item['path'])
+        path = Path(workspace) / item['path']
         if not path.is_file():
             raise ValueError('Missing stage evidence: ' + str(path))
         if item.get('contract'):
@@ -86,6 +86,7 @@ def check_stage(index, stage):
 
 def run(config_path, state_path, approve_spec=False):
     config = load(config_path)
+    workspace = ROOT / config.get('workspace', '.')
     if [s['name'] for s in config['stages']] != list(STAGES):
         raise ValueError('Exactly the seven ordered stages are required')
     state_path = Path(state_path)
@@ -100,7 +101,7 @@ def run(config_path, state_path, approve_spec=False):
         state['spec_approved'] |= approve_spec
         for index, stage in enumerate(config['stages']):
             if stage['name'] in state['completed']:
-                check_stage(index, stage)
+                check_stage(index, stage, workspace)
                 continue
             if index == 1 and config.get('require_spec_approval', False) and not state['spec_approved']:
                 state['status'] = 'awaiting_spec_approval'
@@ -113,10 +114,10 @@ def run(config_path, state_path, approve_spec=False):
                     if not isinstance(command, list) or not all(isinstance(c, str) for c in command):
                         raise ValueError('Commands must be argument arrays, not shell strings')
                     with (state_path.parent / f'{index}-{ordinal}.log').open('w') as log:
-                        subprocess.run(command, cwd=config.get('workspace', ROOT),
+                        subprocess.run(command, cwd=workspace,
                             env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'),
                             stdout=log, stderr=subprocess.STDOUT, check=True)
-                check_stage(index, stage)
+                check_stage(index, stage, workspace)
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
                 state.update(status='blocked', error=str(exc))
                 save(state_path, state)
@@ -124,7 +125,7 @@ def run(config_path, state_path, approve_spec=False):
             state['completed'].append(stage['name'])
             save(state_path, state)
         final = config['stages'][-1]
-        subset_report = any(item.get('contract') == 'audit_verdict' and not load(item['path'])['full_signoff']
+        subset_report = any(item.get('contract') == 'audit_verdict' and not load(workspace / item['path'])['full_signoff']
                             for item in final['evidence'])
         state['status'] = 'completed_subset_report' if subset_report else 'completed'
         save(state_path, state)

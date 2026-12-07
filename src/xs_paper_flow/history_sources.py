@@ -187,7 +187,8 @@ def collect(config, cache_dir, refresh=False, offline=False):
     return dict(production=prod, archives=archives(Path(config['dashboard_data'])),
                 paper=read_db(Path(config['paper_db']), 'GEM5'),
                 gem5_git=git_metadata(Path(config['gem5_repo'])),
-                experiment_summary=json.loads(Path(config['experiment_summary']).read_text()))
+                experiment_summary=json.loads(Path(config['experiment_summary']).read_text())
+                    if config.get('experiment_summary') else None)
 
 
 if __name__ == '__main__':

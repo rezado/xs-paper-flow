@@ -520,7 +520,7 @@ def experiment_transitions(c, summary):
         metrics = transition['metrics']
         c.execute('UPDATE feature_transitions SET date=?,title=?,delta_spec06_pct=?,delta_specint_pct=?,'
                   'delta_specfp_pct=?,evidence_json=?,top_positive_json=?,top_negative_json=? WHERE transition_id=?',
-            (summary['generated_at'][:10], f'Hawkeye {before} → {after} (29/145 common measured points)',
+            (summary['generated_at'][:10], f"{summary.get('title', summary['paper_id'])} {before} → {after} ({len(transition['common_scope_points'])} common measured points)",
              100 * metrics['delta_spec06'], 100 * metrics['delta_specint'], 100 * metrics['delta_specfp'],
              dumps(evidence), dumps(sorted((m for m in cases if m['delta_pct'] > 0), key=lambda m:-m['delta_pct'])[:5]),
              dumps(sorted((m for m in cases if m['delta_pct'] < 0), key=lambda m:m['delta_pct'])[:5]), row['transition_id']))
@@ -743,7 +743,7 @@ def rank_experiment(c, summary, subsystem):
         transitions=[dict(before=t['before'], after=t['after'], points=t['points'],
                           metrics_pct={k + '_pct': 100*v for k, v in t['metrics'].items()}) for t in summary['transitions']],
         historical_prior=prior(c, subsystem), targets=targets(c, subsystem),
-        interpretation='29-point Hawkeye subset vs historical profile changes: descriptive context only; '
+        interpretation='Current measured subset vs historical profile changes: descriptive context only; '
                        'no pooled RTL/GEM5 rank, causal proof, full-profile gain, or acceptance.',
         adaptation_checks=summary.get('adaptation_checks'))
 
@@ -788,8 +788,11 @@ def export_report(c, directory, config, build):
         curves.append(dict(platform=platform, config=conf, group_key=group, benchmark=bm,
             dataset=ps[0]['dataset'], observations=len(ps), first_date=ps[0]['date'], last_date=ps[-1]['date'],
             first_score=ps[0]['value'], last_score=ps[-1]['value'], delta_pct=gain(ps[0]['value'], ps[-1]['value'])))
-    context = rank_experiment(c, json.loads(Path(config['experiment_summary']).read_text()), 'l2_cache_prefetch')
-    _save(directory / 'history_context_hawkeye.json', context)
+    summary = json.loads(Path(config['experiment_summary']).read_text()) if config.get('experiment_summary') else None
+    context = rank_experiment(c, summary, summary.get('subsystem') or
+                             config.get('subsystem', 'l2_cache_prefetch')) if summary else None
+    if context is not None:
+        _save(directory / 'history_context.json', context)
     _save(directory / 'history_kb_summary.json', dict(schema_version='xs-history-summary/v1', build=build,
           sources=sources, run_coverage=overview, leaderboards=leaders, ideal_headroom=gaps,
           benchmark_evolution=curves, sensitivity=matrix,
@@ -897,32 +900,30 @@ def export_report(c, directory, config, build):
             lines.append(f'| {subsystem} | {r["platform"]} | {r["name"]}/{r["level"]} | '
                          f'{r["significant_count"]}/{r["transitions"]} | {r["positive_count"]}/{r["negative_count"]} | '
                          f'{r["mean_abs_pct"]:.3f}% | {fmt(r["worst_pct"])} | `{r["group_key"][:10]}` |')
-    lines += ['', '## Hawkeye 在历史坐标系中的位置', '',
-              'Hawkeye v1/v2 各只有 **29 common measured points / 145 全点**；29 个 BM 覆盖不等于全 profile 测量。'
-              'OFF145 为完整对照；候选 Full signoff 均为 false。以下历史百分位只是各分层的描述位置，'
-              '不能当作与全量历史 Feature 可直接比较的排名。', '',
-              '| 变体 | ΔSPEC06 | ΔINT | ΔFP | 实测点数 |', '|---|---:|---:|---:|---:|']
-    for v in context['variants']:
-        lines.append(f'| {v["variant"]} | {fmt(v["delta_spec06_pct"])} | {fmt(v["delta_specint_pct"])} | '
-                     f'{fmt(v["delta_specfp_pct"])} | {v["measured_points"]} |')
-        for cohort in v['historical_cohorts']:
-            lines.append(f'\n{v["variant"]} 在 {cohort["platform"]}/{cohort["config"]}/'
-                         f'{cohort["comparability_status"]} 的 {cohort["count"]} 次相关历史变动中处于 '
-                         f'{cohort["descriptive_percentile"]:.1f} 描述百分位（低→高，非等价比较）。\n')
-    lines += ['', 'v2 只保留 L2 Hawkeye、L3 恢复 LRU。mcf 相对 v1 的 CPI、L3 demand MPKI 和 LLC 等待方向均改善；'
-              'gobmk_nngs 的退化在 v1/v2 中保留，不能用 mcf 改善掩盖。milc 的局部正收益也不能外推到所有点。'
-              '完整数值、停止决定、护栏与历史近邻见 `history_context_hawkeye.json`。', '',
+    if context is not None:
+        lines += ['', '## 当前实验在历史坐标系中的位置', '',
+                  '仅比较已测子集的描述位置；不同平台与条件分层，不能外推全量收益或签核。', '',
+                  '| 变体 | ΔSPEC06 | ΔINT | ΔFP | 实测点数 |', '|---|---:|---:|---:|---:|']
+        for v in context['variants']:
+            lines.append(f'| {v["variant"]} | {fmt(v["delta_spec06_pct"])} | {fmt(v["delta_specint_pct"])} | '
+                         f'{fmt(v["delta_specfp_pct"])} | {v["measured_points"]} |')
+            for cohort in v['historical_cohorts']:
+                lines.append(f'\n{v["variant"]} 在 {cohort["platform"]}/{cohort["config"]}/'
+                             f'{cohort["comparability_status"]} 的 {cohort["count"]} 次相关历史变动中处于 '
+                             f'{cohort["descriptive_percentile"]:.1f} 描述百分位（低→高，非等价比较）。\n')
+        lines += ['', '完整数值、停止决定与历史近邻见 `history_context.json`。']
+    lines += ['',
               '## CLI 与复用', '', '```bash',
               'PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m xs_paper_flow history build',
               'python3 -m xs_paper_flow history prior --subsystem l2_cache_prefetch --json',
               'python3 -m xs_paper_flow history workload --name mcf --json',
               'python3 -m xs_paper_flow history targets --subsystem bpu --budget 29',
-              'python3 -m xs_paper_flow history rank-experiment --summary /nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/mvp_summary.json --subsystem l2_cache_prefetch --json',
+              'python3 -m xs_paper_flow history rank-experiment --summary experiments/my-paper/experiment_summary.json --subsystem l2_cache_prefetch --json',
               '# 安装本包后同样支持：xs-hist prior --subsystem lsu', '```', '',
               '`build` 默认检查生产文件 stat 指纹，复用未变化投影；`--refresh` 强制重新只读抽取。'
               '生产源持续写入时，`build --offline` 使用之前通过一致性校验的稳定投影；其来源时间始终保留。'
               '物化结果始终全量重建，避免过期敏感度残留；离线查询只读本地 KB，不连接生产机。', '',
-              '摘要契约：`history_kb_summary.json`；实验上下文：`history_context_hawkeye.json`。'
+              '摘要契约：`history_kb_summary.json`；实验上下文：`history_context.json`。'
               '二进制数据库不纳入 Git。所有模块标签都是可审查的启发式或已有人工/代码分析标签。', '']
     (directory / 'history_kb_report.md').write_text('\n'.join(lines), encoding='utf-8')
 
@@ -1062,7 +1063,7 @@ def main(argv=None):
             p.add_argument('--diff-range')
             p.add_argument('--perf-delta')
             p.add_argument('--summary', type=Path)
-            p.add_argument('--variant', choices=('v1','v2'))
+            p.add_argument('--variant')
             p.add_argument('--top', type=int, default=8)
             p.add_argument('--include-mixed', action='store_true')
         if command == 'catalog':
@@ -1127,8 +1128,6 @@ def main(argv=None):
                     result = catalog(c,args.subsystem,args.platform,args.clean_only,args.min_abs_delta,args.limit)
                 else:
                     result = rank_experiment(c, json.loads(args.summary.read_text()), args.subsystem)
-                    if args.output is None:
-                        args.output = Path('/nfs/home/wujiabin/work/reports/paper-flow-mvp-20261201/history_context_hawkeye.json')
         if args.output:
             _save(args.output, result)
         print(dumps(result) if args.json or args.command in ('assess', 'revival') else render(result, args.command))

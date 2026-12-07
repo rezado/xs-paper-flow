@@ -10,13 +10,23 @@ from pathlib import Path
 import subprocess
 import sys
 
-WORK = Path('/nfs/home/wujiabin/work')
 ROOT = Path(__file__).resolve().parents[2]
-RUNTIME = Path.home() / '.tmp/xs-paper-flow-mvp-20261201'
+
+
+def environment():
+    """Optional repository-local defaults; process environment takes precedence."""
+    path = ROOT / 'env.json'
+    defaults = json.loads(path.read_text()) if path.is_file() else {}
+    return {**defaults, **os.environ}
+
+
+WORK = (ROOT / Path(environment().get('XS_WORK_ROOT', ROOT.parent)).expanduser()).resolve()
+RUNTIME = ROOT / Path(environment().get('XS_RUNTIME_DIR', Path.home() / '.tmp/xs-paper-flow')).expanduser()
 PERF = WORK / 'xs-perf'
 DB_TOOLS = WORK / 'XiangShan-Dashboard-wt-diff-db/internal/data_import'
 FAST_EVAL = WORK / 'warmup_fingerprint/src'
-ARCHIVE = Path('/nfs/home/share/checkpoints_profiles/spec06_gcc16_rva23_novec_260820')
+ARCHIVE = ROOT / Path(environment().get('XS_CHECKPOINT_ARCHIVE',
+    '/nfs/home/share/checkpoints_profiles/spec06_gcc16_rva23_novec_260820')).expanduser()
 SOURCE_DB = Path.home() / '.tmp/agent-memory-20261127/performance.sqlite'
 INT_BENCHMARKS = {'perlbench', 'bzip2', 'gcc', 'mcf', 'gobmk', 'hmmer', 'sjeng',
                   'libquantum', 'h264ref', 'omnetpp', 'astar', 'xalancbmk'}

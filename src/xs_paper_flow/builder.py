@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from .common import ROOT, RUNTIME, WORK, load, save, sha256
+from .common import ROOT, RUNTIME, load, save, sha256
 from .runner import NODES, PROBE, SSH, probe, reserved_slots
 
 
@@ -24,10 +24,11 @@ def remote_build(settings):
     mismatches = [name for name, expected_hash in expected.items() if sha256(source / name) != expected_hash]
     if mismatches:
         raise ValueError('Transferred source mismatch: ' + str(mismatches))
-    # Reuse only the private frozen dependency, never modify that copy.
     dependency = source / 'ext/dramsim3/DRAMsim3'
     if not dependency.exists():
-        shutil.copytree(WORK / 'GEM5-wt-paperflow-baseline/ext/dramsim3/DRAMsim3', dependency,
+        if not os.environ.get('XS_DRAMSIM3_ROOT'):
+            raise ValueError('Initialize ext/dramsim3/DRAMsim3 or set XS_DRAMSIM3_ROOT')
+        shutil.copytree(Path(os.environ['XS_DRAMSIM3_ROOT']), dependency,
                         ignore=shutil.ignore_patterns('.git', 'build'))
     build_root = RUNTIME / 'build' / settings['tag']
     build_root.mkdir(parents=True, exist_ok=True)

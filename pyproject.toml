@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "xs-paper-flow"
 version = "0.1.0"
-description = "Auditable paper-to-XS-GEM5 experiments"
+description = "Auditable GEM5 exploration and XiangShan RTL migration"
 requires-python = ">=3.11"
 dependencies = []
 

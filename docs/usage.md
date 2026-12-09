@@ -2,6 +2,8 @@
 
 Python 3.11+，核心仅依赖标准库。所有示例以仓库根为工作目录，可安装后使用 `xs-paper-flow`，也可 `PYTHONPATH=src python3 -m xs_paper_flow ...`。所有契约和状态保持 `agent_auto_accept=false`。
 
+默认 `target=gem5`，下文窗口、调度与账本契约用于 GEM5。迁移到 RTL 时使用 `start --target rtl` 或 `init-paper --target rtl`（JSON 同样支持 `"target": "rtl"`），随后沿用 `paper-stage / flow`。RTL 的预审、Tier 0–3、0-cycle 官方基线对齐、迭代与有界止损及证据格式见 [RTL 指南](rtl_migration.md)，不套用 GEM5 的固定 seed/窗口或同二进制要求。
+
 ## 极简入口与 AI 接手
 
 用户给论文来源和标题，可选附目标约束：
@@ -104,7 +106,7 @@ xs-paper-flow flow --config experiments/my-paper/flow_config.json \
 
 runner 只允许 node029、node030、node031、node032、node034、node036、node037、node038、node039、node040、node041、node042。**node033 / node035 禁止任何仿真调度。** 准入检查 CPU busy≤70%、内存≥100GiB、每节点 GEM5<24，本任务总并发≤64；每进程使用独立输出与 DRAM 工作目录。
 
-四种角色模板位于 prompts/，按需使用 `agent`：
+角色模板位于 prompts/，包含 `rtl_implementer`，按需使用 `agent`：
 
 ```bash
 xs-paper-flow agent paper_analyst --context task.md --workspace /path/to/worktree \

@@ -1,6 +1,6 @@
 # xs-paper-flow
 
-把论文或优化想法交给 AI，完成香山目标子系统的规格、隔离实现、GEM5 评估、诊断与独立审计，产出可离线打开的战报。正式论文流程默认关闭 Feature 数据库，无需先建库或查询历史。
+把论文或优化想法交给 AI，完成香山目标子系统的规格、GEM5 探索、RTL 迁移、诊断迭代与独立审计。GEM5 输出离线战报，RTL 输出有范围的收益/止损报告。默认关闭 Feature 数据库，无需先建库或查询历史。
 
 用户只需提供 **论文 PDF / 链接 / 想法、标题**，可选补充目标或约束。底层数据集、基线账本、编译回执和配置参数由 AI 接手后补齐。
 
@@ -65,6 +65,17 @@ xs-paper-flow report-pack --experiment-dir experiments/my-paper \
 七阶段执行 `spec → freeze → gate1 → evaluate → diagnose → adapt → finalize`。正式测量保持原生 20M warmup + 20M ROI、seed1、DiffTest、mem-dedup 与 TEA/DIP。29/55 点只作子集估计，不能全量签核；未知数值保持 `null`，始终 `agent_auto_accept=false`。只允许 `runner.NODES` 的 12 节点，严禁向 `node033` / `node035` 调度仿真。
 
 战报从真实账本发现基线和候选，展示正负贡献与覆盖；缺少外部分析工具时使用自包含 SVG、CPI 图和统计表。复制整个输出目录即可离线打开 `index.html`。
+
+## GEM5 → RTL：探索直到明确收益
+
+```bash
+xs-paper-flow start --target rtl --paper 'GEM5 原型 / PR / 优化想法' \
+  --title 'RTL 低开销重构' --id rtl-policy
+```
+
+复用七阶段，生成架构契约与成本预审计划、逐轮证据模板和 AI 任务书。先审查真实 RTL 协议/分配/时序，优先复用现有元数据做 0-bit 方案；通过 Tier 0 功能编译、Tier 1 收益/对抗微基准、官方基线 **0-cycle 全帧对齐**、Tier 2 固定切片消融后，才建议进入授权的 Tier 3 官方 CI。阶段命令只校验证据，不自动构建、仿真或触发 CI。
+
+弱收益、负收益和高成本必须回到诊断与最小消融；正式净收益、机制上界证伪或冻结预算耗尽各有独立结论。`ready_for_ci` 不代表完成，预算止损不代表机制无效。详见 [RTL 运行指南](docs/rtl_migration.md)、[RTL 角色手册](prompts/rtl_implementer.md) 与 [Clean-First PLRU 完整案例](docs/examples/clean_first_plru.md)。案例保存真实分母、历史回执与未核实 CI 的证据边界。
 
 ## 独立可选模块：history / kb-context
 

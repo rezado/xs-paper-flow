@@ -20,6 +20,9 @@ def _config(experiment):
         raise ValueError('paper_id must be a directory name')
     config.setdefault('subsystem', 'auto')
     config.setdefault('experiment_dir', 'experiments/' + config['paper_id'])
+    config.setdefault('target', 'gem5')
+    if config['target'] not in ('gem5', 'rtl'):
+        raise ValueError('target must be gem5 or rtl')
     config.setdefault('use_history_db', False)
     if not isinstance(config['use_history_db'], bool):
         raise ValueError('use_history_db must be true or false')
@@ -66,6 +69,9 @@ def _paths(config, variant):
 def init_paper(config):
     supplied = load(config) if isinstance(config, (str, Path)) else dict(config)
     config = _config(supplied)
+    if config['target'] == 'rtl':
+        from .rtl_migration import init
+        return init(dict(supplied, paper_id=config['paper_id'], title=config['title']))
     experiment = Path(config['experiment_dir'])
     stored = dict(supplied, paper_id=config['paper_id'], title=config['title'],
                   subsystem=config['subsystem'], experiment_dir=_portable(experiment),
@@ -133,6 +139,8 @@ def start(request):
     if not request.get('paper_id'):
         request['paper_id'] = re.sub(r'[^\w-]+', '-', request['title'].lower()).strip('-_') or 'paper-' + digest(paper)[:8]
     result = init_paper(request)
+    if request.get('target') == 'rtl':
+        return result
     config = load(result['experiment'])
     experiment = Path(result['experiment']).parent
     nodes = ', '.join(runner.NODES)
@@ -377,6 +385,9 @@ STAGES = dict(spec=spec, prior=prior, freeze=freeze, gate1=gate1, evaluate=evalu
 
 def run_stage(experiment, stage):
     config = _config(experiment)
+    if config['target'] == 'rtl':
+        from .rtl_migration import run_stage as rtl_stage
+        return rtl_stage(config, stage)
     required = dict(freeze=('worktree', 'dataset', 'baseline_ledger', 'build_info'),
                     gate1=('dataset', 'baseline_ledger'), evaluate=('dataset',),
                     diagnose=('dataset',), finalize=('dataset',)).get(stage, ())

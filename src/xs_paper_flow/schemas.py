@@ -141,7 +141,125 @@ class AuditVerdict:
     agent_auto_accept: Literal[False]
 
 
-CONTRACTS = {'paper_spec': PaperSpec, 'impl_manifest': ImplManifest,
+@dataclass(frozen=True)
+class Artifact:
+    path: str
+    sha256: str
+
+
+@dataclass(frozen=True)
+class RtlMapping:
+    mechanism: str
+    gem5_contract: str
+    rtl_contract: str
+    disposition: Literal['direct', 'drop', 'rewrite']
+    evidence: list[Artifact]
+
+
+@dataclass(frozen=True)
+class RtlReview:
+    conclusion: str
+    evidence: list[Artifact]
+
+
+@dataclass(frozen=True)
+class RtlProfilePoint:
+    benchmark: str
+    weight: float
+
+
+@dataclass(frozen=True)
+class RtlPlan:
+    schema_version: Literal[1]
+    paper_id: str
+    source_revision: str
+    rtl_revision: str
+    mappings: list[RtlMapping]
+    contracts: dict[str, RtlReview]
+    measurement_identity: dict[str, str]
+    micro_overrides: dict[str, str]
+    fast_points: list[str]
+    gain_points: list[str]
+    guard_points: list[str]
+    micro_gain_points: list[str]
+    micro_guard_points: list[str]
+    official_scope: str
+    official_points: list[str]
+    profile: dict[str, RtlProfilePoint]
+    min_gain_pct: float
+    max_regression_pct: float
+    max_state_bits: int
+    max_rounds: int
+    agent_auto_accept: Literal[False]
+
+
+@dataclass(frozen=True)
+class RtlCheck:
+    passed: bool
+    evidence: list[Artifact]
+
+
+@dataclass(frozen=True)
+class RtlAlignment:
+    id: str
+    official_log: Artifact
+    local_log: Artifact
+
+
+@dataclass(frozen=True)
+class RtlSample:
+    id: str
+    baseline_cycles: int
+    baseline_instructions: int
+    cycles: int
+    instructions: int
+    returncode: int
+    difftest_failures: int
+    termination: Literal['GOOD TRAP', 'instruction_limit']
+    baseline_log: Artifact
+    log: Artifact
+
+
+@dataclass(frozen=True)
+class RtlMeasurement:
+    scope: str
+    identity: dict[str, str]
+    binary_sha256: str
+    config_sha256: str
+    samples: list[RtlSample]
+
+
+@dataclass(frozen=True)
+class RtlRound:
+    schema_version: Literal[1]
+    round: int
+    variant: str
+    control: str
+    hypothesis: str
+    falsifier: str
+    change: str
+    source_patch: Artifact
+    binary: Artifact
+    config: Artifact
+    added_state_bits: int | None
+    cost_acceptable: bool
+    cost_review: RtlReview
+    tier0: dict[str, RtlCheck]
+    tier1: RtlMeasurement
+    alignment: list[RtlAlignment]
+    tier2: RtlMeasurement
+    diagnosis: RtlReview
+    ablation: RtlReview
+    next_hypothesis: str
+    mechanism_upper_bound_pct: float | None
+    upper_bound_evidence: list[Artifact]
+    tier3: RtlMeasurement | None
+    independent_review: RtlCheck
+    agent_auto_accept: Literal[False]
+
+
+CONTRACTS = {'rtl_plan': RtlPlan, 'rtl_round': RtlRound,
+             'paper_spec': PaperSpec, 'impl_manifest': ImplManifest,
              'eval_ledger': EvalLedger, 'diagnosis': Diagnosis, 'audit_verdict': AuditVerdict}
 
 

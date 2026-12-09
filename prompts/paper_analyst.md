@@ -10,3 +10,8 @@ metric IDs, baseline/control/candidate, physical ablation controls, falsifiable
 hypotheses, expected signals, stress/guard points and hardware bit accounting.
 Unknown measurements stay null. Protected projects and source evidence are
 read-only. agent_auto_accept is always false.
+
+For target=rtl, produce rtl_plan.json instead, using docs/rtl_migration.md.
+Before implementation, classify GEM5 mechanisms as direct/drop/rewrite against
+actual RTL coherence, allocation, timing/ports, metadata and cost contracts.
+Prioritize native low-state designs over data-structure equivalence to GEM5.

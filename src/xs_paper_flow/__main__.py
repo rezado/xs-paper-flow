@@ -89,6 +89,7 @@ def main(argv=None):
     p.add_argument('--db', type=Path)
     p.add_argument('--output', type=Path)
     p = sub.add_parser('init-paper')
+    p.add_argument('--target', choices=('gem5', 'rtl'))
     p.add_argument('--config', type=Path, help='Experiment settings JSON; flags override fields')
     for field in ('paper-id', 'title', 'subsystem', 'query', 'experiment-dir', 'worktree',
                   'config-script', 'dataset', 'baseline-ledger', 'build-info', 'baseline-variant', 'history-db'):
@@ -99,6 +100,7 @@ def main(argv=None):
     p.add_argument('--common-arg', action='append', dest='common_args')
     p.add_argument('--with-history-db', dest='use_history_db', action='store_true', default=None)
     p = sub.add_parser('start', help='论文 / 标题 / 可选目标，生成给 AI 的接手任务书')
+    p.add_argument('--target', choices=('gem5', 'rtl'))
     p.add_argument('--request', type=Path, help='Minimal request JSON; flags override fields')
     for field in ('paper', 'title', 'goal', 'subsystem', 'experiment-dir'):
         p.add_argument('--' + field)

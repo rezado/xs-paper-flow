@@ -13,7 +13,7 @@ from .common import ROOT, RUNTIME, digest, load, save, sha256
 from .schemas import validate
 
 STAGES = ('paper_spec', 'implementation', 'gate1', 'evaluation', 'diagnosis', 'adaptation', 'audit_report')
-ROLES = ('paper_analyst', 'gem5_implementer', 'perf_diagnostician', 'independent_auditor')
+ROLES = ('paper_analyst', 'gem5_implementer', 'rtl_implementer', 'perf_diagnostician', 'independent_auditor')
 AGENT_SCHEMA = {
     'type': 'object', 'additionalProperties': False,
     'properties': {
@@ -46,7 +46,7 @@ def call_agent(role, context, workspace, output, response_schema=None, history_c
                        'Verify activation and local effects on the target baseline; agent_auto_accept=false.\n')
     (output / 'prompt.md').write_text(prompt)
     command = ['codex', 'exec', '-C', str(workspace), '--sandbox',
-               'workspace-write' if role == 'gem5_implementer' else 'read-only',
+               'workspace-write' if role in ('gem5_implementer', 'rtl_implementer') else 'read-only',
                '--output-schema', str(schema), '--output-last-message', str(output / 'response.json'), '-']
     with (output / 'events.log').open('w') as stream:
         result = subprocess.run(command, input=prompt, text=True, stdout=stream,

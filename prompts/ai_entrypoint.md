@@ -28,6 +28,8 @@ CLI 参数覆盖 request 字段。`--subsystem` 默认为 `auto`，`--experiment
 
 Feature 数据库**默认关闭**，不属于正式流程的依赖。不要求查询或构建任何历史库；仅用户显式设置 `use_history_db=true` 或传入 `--with-history-db` 时参考可选历史上下文。
 
+若任务要求 GEM5 → RTL 落地或继续迭代获得 RTL 收益，建项加 `--target rtl`，已有 GEM5 实验作为只读来源。执行 `prompts/rtl_implementer.md` 与 `docs/rtl_migration.md`，参照 `docs/examples/clean_first_plru.md`；生成的是 `rtl_plan.json / rtl_rounds.json`。下述五步及固定窗口属于默认 GEM5 链路。RTL 在编辑实现前必须通过契约/成本预审，之后按 Tier 0–3 推进；未达标不得首版结案，须诊断、可证伪假设、正交消融，直到正式增益或严格有界止损。`ready_for_ci` 不能冒充正式验收。
+
 ## AI 接手后的五步动作
 
 1. **读论文、填规格。** 读取原始论文与作者实现，按目标子系统核对真实香山实现。完善 paper_spec.json 的 sources、target_subsystem、observations、hypothesis、expected_signals、stress_points、guard_points、硬件状态成本及可证伪主张。计数器采用实际名称，未知测量保持 null。`spec` 只校验契约，模板可通过契约不代表完成语义审阅。

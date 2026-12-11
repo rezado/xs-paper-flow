@@ -216,6 +216,30 @@ class GenericFlowTests(Fixture):
             self.assertNotIn(forbidden, html)
         self.assertTrue(visual_pack.check_offline(output)['passed'])
 
+    def test_finalize_scores_extra_gate_point_without_rewriting_tier_ledger(self):
+        config = self.prepare()
+        self.populate(config)
+        baseline = load(self.experiment / 'off/eval_ledger.json')
+        path = self.experiment / 'v1/eval_ledger.json'
+        ledger = load(path)
+        tier_summary = paper_run.diagnostics.score(self.dataset, baseline, ledger)[0]
+        selected = set(ledger['launches'])
+        extra = deepcopy(next(p for p in self.initial['points'] if p['id'] not in selected))
+        ledger['points'].append(extra)
+        ledger['launches'].append(extra['id'])
+        ledger['summary'] = tier_summary
+        save(path, ledger)
+        frozen = path.read_bytes()
+
+        result = paper_run.run_stage(self.config_path, 'finalize')
+
+        self.assertTrue(load(self.experiment / 'audit_verdict.json')['passed'])
+        self.assertEqual(result['variants']['v1']['measured_points'], 30)
+        self.assertEqual(result['variants']['v1']['metrics'],
+                         paper_run.diagnostics.score(self.dataset, baseline, ledger)[0])
+        self.assertNotEqual(result['variants']['v1']['metrics'], tier_summary)
+        self.assertEqual(path.read_bytes(), frozen)
+
     def test_multiple_candidates_dynamic_pairs_focus_and_cli(self):
         config = self.prepare(dict(off={'args': []}, v1={'args': []}, v2={'args': []}, v3={'args': []}))
         self.populate(config)

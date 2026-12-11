@@ -335,11 +335,13 @@ def finalize(config):
     for variant, ledger in ledgers.items():
         folder, _, _ = _paths(config, variant)
         names = [p['id'] for p in ledger['points'] if p['status'] == 'success']
-        verdict = auditor.audit(ledgers[base], ledger, dataset, names,
+        metrics, _, _ = diagnostics.score(dataset, ledgers[base], ledger)
+        # Final scope also includes Gate1 points outside the last funnel tier.
+        scoped_ledger = dict(ledger, summary=metrics)
+        verdict = auditor.audit(ledgers[base], scoped_ledger, dataset, names,
             config['variants'][variant].get('declared_config_changes', []), impls[base], impls[variant])
         save(folder / 'audit_verdict.json', verdict)
         audits[variant] = verdict
-        metrics, _, _ = diagnostics.score(dataset, ledgers[base], ledger)
         funnel = folder / 'funnel/funnel.json'
         variants[variant] = dict(run_id=ledger['run_id'], measured_points=len(names),
             population_points=len(ledger['population']), successful_points=len(names),

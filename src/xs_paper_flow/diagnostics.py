@@ -319,25 +319,31 @@ def diagnose(spec, dataset, baseline, candidate, output, use_xs_perf=None):
             tool('dip', [Path(controls[row['id']]['ini']).parent, Path(by_id[row['id']]['ini']).parent,
                          '--labels', 'baseline', 'candidate', '-o', folder / 'dip'], receipt_path)
             receipts.append(str(receipt_path))
-            from .auditor import independent_counts
-            measured = dict(id=row['id'], spec_log_contribution=row['spec_log_contribution'], sides={})
-            for label, points in [('baseline', controls), ('candidate', by_id)]:
-                point = points[row['id']]
-                raw = independent_counts(point['stats'])
-                tea_samples = raw.get('system.cpu.tea.samples')
-                dip_slots = raw.get('system.cpu.dip.sampledSlots')
-                measured['sides'][label] = dict(stats=point['stats'], stats_sha256=point['stats_sha256'],
-                    tea_samples=tea_samples, dip_sampled_slots=dip_slots,
-                    retired_instructions=point['instructions'],
-                    demand_mpki=dict(l2=_ratio(_total([raw.get(f'system.l2_wrappers.slices{i}.inner_cache.demandMisses::total')
-                        for i in range(4)]), point['instructions'] / 1000),
-                        l3=_ratio(raw.get('system.l3.demandMisses::total'), point['instructions'] / 1000)),
-                    tea_shares={k.removeprefix('system.cpu.tea.'): _ratio(v, tea_samples)
-                        for k, v in raw.items() if k.startswith(('system.cpu.tea.samplesByState::', 'system.cpu.tea.samplesByEvent::'))},
-                    dip_shares={k.removeprefix('system.cpu.dip.'): _ratio(v, dip_slots)
-                        for k, v in raw.items() if k.startswith(('system.cpu.dip.slotsByState::', 'system.cpu.dip.slotsByCause::'))},
-                    memory_dram=memory_dram_profile(point))
-            hotspots.append(measured)
+    # Native evidence is useful even without the optional xs-perf renderers.
+    # Read the requested signals from raw stats: generic ledgers omit many
+    # subsystem counters, including MDP activity and recovery events.
+    from .auditor import independent_counts
+    for row in selected:
+        measured = dict(id=row['id'], spec_log_contribution=row['spec_log_contribution'], sides={})
+        for label, points in [('baseline', controls), ('candidate', by_id)]:
+            point = points[row['id']]
+            available = bool(point.get('stats') and Path(point['stats']).is_file())
+            raw = independent_counts(point['stats']) if available else {}
+            tea_samples = raw.get('system.cpu.tea.samples')
+            dip_slots = raw.get('system.cpu.dip.sampledSlots')
+            measured['sides'][label] = dict(stats=point.get('stats'), stats_sha256=point.get('stats_sha256'),
+                tea_samples=tea_samples, dip_sampled_slots=dip_slots,
+                retired_instructions=point['instructions'],
+                expected_signals={s['metric']: raw.get(s['metric']) for s in spec['expected_signals']},
+                demand_mpki=dict(l2=_ratio(_total([raw.get(f'system.l2_wrappers.slices{i}.inner_cache.demandMisses::total')
+                    for i in range(4)]), point['instructions'] / 1000),
+                    l3=_ratio(raw.get('system.l3.demandMisses::total'), point['instructions'] / 1000)),
+                tea_shares={k.removeprefix('system.cpu.tea.'): _ratio(v, tea_samples)
+                    for k, v in raw.items() if k.startswith(('system.cpu.tea.samplesByState::', 'system.cpu.tea.samplesByEvent::'))},
+                dip_shares={k.removeprefix('system.cpu.dip.'): _ratio(v, dip_slots)
+                    for k, v in raw.items() if k.startswith(('system.cpu.dip.slotsByState::', 'system.cpu.dip.slotsByCause::'))},
+                memory_dram=memory_dram_profile(point) if available else None)
+        hotspots.append(measured)
     save(output / 'hotspot_evidence.json', dict(points=hotspots,
         scope='Latest raw ROI statistics. TEA retirement sample shares and DIP dispatch-slot shares are separate; event/cause bits overlap.',
         agent_auto_accept=False))

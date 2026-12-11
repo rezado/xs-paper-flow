@@ -1,0 +1,81 @@
+{
+  "complete": true,
+  "returncode": 0,
+  "source_git_sha": "ce246f923152a33d1ab09cb736abfb8b17004590",
+  "source_patch_sha256": "02e1906d5878957193fe288787404a3743123a07986b95fdd3fa63b19da4eeb7",
+  "command": [
+    "scons",
+    "build/RISCV/gem5.fast",
+    "-j20",
+    "--with-lto",
+    "--linker=gold",
+    "LINKFLAGS_EXTRA=-Wl,-plugin-opt,jobs=20"
+  ],
+  "admission": {
+    "cpu_busy": 0.43002736869542557,
+    "available_gib": 732.7023811340332,
+    "gem5_pids": [
+      2197216,
+      2203896,
+      2205088,
+      2206062,
+      2210685,
+      2236502,
+      2236626,
+      2236655,
+      2236807,
+      2236918,
+      2237005,
+      2237061
+    ],
+    "own_gem5_pids": [
+      2197216,
+      2203896,
+      2205088,
+      2206062,
+      2210685,
+      2236502,
+      2236626,
+      2236655,
+      2236807,
+      2236918,
+      2237005,
+      2237061
+    ],
+    "task_pids": [],
+    "task_worker_pids": [],
+    "node": "node040",
+    "admitted": true
+  },
+  "source_verification": {
+    "passed": true,
+    "checked_files": 7558
+  },
+  "compiler": "Ubuntu clang version 19.1.1 (1ubuntu1~24.04.2)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/lib/llvm-19/bin\n",
+  "dramsim_sha256": "bc7d28ff74379dfe8da4bb5db9fcddda1510899667bd5dec343909c07d91c8f8",
+  "variants": {
+    "fast": {
+      "binary": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp-v2/build/RISCV/gem5.fast",
+      "binary_sha256": "2cd6ffd5efaa685e74a286721570a93c87294ec6b50560a20b1fbb7c757a804c"
+    }
+  },
+  "unit_tests": [
+    {
+      "command": [
+        "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp-v2/build/RISCV/cpu/o3/pg_mdp.test.opt"
+      ],
+      "returncode": 0,
+      "log": "/nfs/home/wujiabin/.tmp/xs-paper-flow/pg-mdp-v2-perf/runtime/build_attempts/1796720197188756113/gtest-0.log"
+    }
+  ],
+  "build_wall_seconds": 395.0997721009917,
+  "unit_build": {
+    "command": [
+      "scons",
+      "build/RISCV/cpu/o3/pg_mdp.test.opt",
+      "-j20",
+      "--unit-test"
+    ],
+    "returncode": 0
+  }
+}

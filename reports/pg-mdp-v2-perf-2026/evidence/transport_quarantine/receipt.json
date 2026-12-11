@@ -1,0 +1,16 @@
+{
+  "classification": "rsync_transport_temporary_file",
+  "original_path": "/nfs/home/wujiabin/.tmp/xs-paper-flow/pg-mdp-v2-perf/runtime/runs/paperflow-off-5fb6305964e4d566/h264ref_foreman.main/13366/m5out/.TableHitCnt.txt.v8KglY",
+  "quarantine_path": "/nfs/home/wujiabin/work/xs-paper-flow/experiments/pg-mdp-v2-perf-2026/transport_quarantine/.TableHitCnt.txt.v8KglY",
+  "temporary_sha256": "bcb2402d9e3c94bd04dc586030b8dc3a3e74093332ec23464c2a9a0bc9a801ac",
+  "producer_artifact": "/nfs/home/wujiabin/.tmp/xs-paper-flow/pg-mdp-v2-perf/runtime/runs/paperflow-off-5fb6305964e4d566/h264ref_foreman.main/13366/m5out/TableHitCnt.txt",
+  "producer_sha256": "bcb2402d9e3c94bd04dc586030b8dc3a3e74093332ec23464c2a9a0bc9a801ac",
+  "bytes": 33,
+  "remote": {
+    "temporary_exists": false,
+    "final_sha256": "bcb2402d9e3c94bd04dc586030b8dc3a3e74093332ec23464c2a9a0bc9a801ac"
+  },
+  "measurement_artifacts_modified": false,
+  "auditor_rules_modified": false,
+  "simulator_rerun": false
+}

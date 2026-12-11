@@ -73,7 +73,7 @@ class GenericFlowTests(Fixture):
             ledger['launches'] = [p['id'] for p in ledger['points']]
             save(path, validate('eval_ledger', ledger))
 
-    def test_two_variant_flow_runs_all_seven_evidence_gates_without_remote_work(self):
+    def test_two_variant_flow_runs_six_evidence_stages_without_remote_work(self):
         for name in ('resolve_history_db', 'build_prior_context', 'build_diagnosis_context'):
             self.enterContext(patch.object(kb_bridge, name, side_effect=AssertionError('History disabled')))
         self.enterContext(patch.object(sqlite3, 'connect', side_effect=AssertionError('No database access')))
@@ -82,8 +82,9 @@ class GenericFlowTests(Fixture):
         save(self.config_path, config)
         self.populate(config)
         flow = load(self.experiment / 'flow_config.json')
-        self.assertEqual([s['name'] for s in flow['stages']], list(orchestrator.STAGES))
-        self.assertEqual(len(flow['stages']), 7)
+        self.assertEqual([s['name'] for s in flow['stages']],
+                         [s for s in orchestrator.STAGES if s != 'adaptation'])
+        self.assertEqual(len(flow['stages']), 6)
 
         def command(argv, **kwargs):
             self.assertEqual(argv[:5], ['python3', '-m', 'xs_paper_flow', 'paper-stage', '--experiment'])
@@ -104,7 +105,7 @@ class GenericFlowTests(Fixture):
               patch.object(orchestrator.subprocess, 'run', side_effect=command)):
             result = orchestrator.run(self.experiment / 'flow_config.json', self.root / 'flow_state.json')
         self.assertEqual(result['status'], 'completed_subset_report')
-        self.assertEqual(result['completed'], list(orchestrator.STAGES))
+        self.assertEqual(result['completed'], [s for s in orchestrator.STAGES if s != 'adaptation'])
         self.assertTrue(evaluate.called)
         for call in evaluate.call_args_list:
             self.assertEqual(call.args[3], list(runner.NODES))
@@ -303,7 +304,7 @@ class GenericEntrypointTests(unittest.TestCase):
         self.assertFalse(list(self.root.rglob('*.sqlite')))
         validate('paper_spec', load(experiment / 'paper_spec.json'))
         flow = load(experiment / 'flow_config.json')
-        self.assertEqual(len(flow['stages']), 7)
+        self.assertEqual(len(flow['stages']), 6)
         self.assertEqual(flow['stages'][0]['commands'][0][-1], 'spec')
         self.assertEqual(flow['stages'][0]['commands'][0][0], 'python3')
         self.assertTrue(paper_run.run_stage(experiment / 'experiment.json', 'spec')['passed'])

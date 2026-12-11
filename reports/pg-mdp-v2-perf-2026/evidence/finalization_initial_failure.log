@@ -1,0 +1,49 @@
+FINAL_ANALYSIS analyze_results.py
+heal128 {'points': 56, 'tagged_violations': 428, 'unique_violating_labeled_pc_point_pairs': 87, 'repeated_after_first': 341, 'top5_pc_weighted_share': 0.8084112149532711, 'pc_native_counter_concordance': True}
+heal22 {'points': 56, 'tagged_violations': 677, 'unique_violating_labeled_pc_point_pairs': 157, 'repeated_after_first': 520, 'top5_pc_weighted_share': 0.7961595273264401, 'pc_native_counter_concordance': True}
+heal22_clean {'points': 56, 'tagged_violations': 299, 'unique_violating_labeled_pc_point_pairs': 102, 'repeated_after_first': 197, 'top5_pc_weighted_share': 0.6923076923076923, 'pc_native_counter_concordance': True}
+heal64 {'points': 56, 'tagged_violations': 492, 'unique_violating_labeled_pc_point_pairs': 108, 'repeated_after_first': 384, 'top5_pc_weighted_share': 0.8028455284552846, 'pc_native_counter_concordance': True}
+heal64_clear262k {'points': 56, 'tagged_violations': 686, 'unique_violating_labeled_pc_point_pairs': 115, 'repeated_after_first': 571, 'top5_pc_weighted_share': 0.7332361516034985, 'pc_native_counter_concordance': True}
+heal64_compact {'points': 56, 'tagged_violations': 497, 'unique_violating_labeled_pc_point_pairs': 109, 'repeated_after_first': 388, 'top5_pc_weighted_share': 0.8088531187122736, 'pc_native_counter_concordance': True}
+heal64_hot {'points': 56, 'tagged_violations': 227, 'unique_violating_labeled_pc_point_pairs': 31, 'repeated_after_first': 196, 'top5_pc_weighted_share': 0.8986784140969163, 'pc_native_counter_concordance': True}
+heal64_k4 {'points': 56, 'tagged_violations': 553, 'unique_violating_labeled_pc_point_pairs': 112, 'repeated_after_first': 441, 'top5_pc_weighted_share': 0.7414104882459313, 'pc_native_counter_concordance': True}
+paper_static128 {'points': 56, 'tagged_violations': 5295, 'unique_violating_labeled_pc_point_pairs': 87, 'repeated_after_first': 5208, 'top5_pc_weighted_share': 0.851180358829084, 'pc_native_counter_concordance': True}
+paper_static128_hot {'points': 145, 'tagged_violations': 2429, 'unique_violating_labeled_pc_point_pairs': 65, 'repeated_after_first': 2364, 'top5_pc_weighted_share': 0.8707286949361878, 'pc_native_counter_concordance': True}
+paper_static22 {'points': 56, 'tagged_violations': 8340, 'unique_violating_labeled_pc_point_pairs': 150, 'repeated_after_first': 8190, 'top5_pc_weighted_share': 0.8983213429256595, 'pc_native_counter_concordance': True}
+paper_static64 {'points': 145, 'tagged_violations': 8106, 'unique_violating_labeled_pc_point_pairs': 207, 'repeated_after_first': 7899, 'top5_pc_weighted_share': 0.8866271897359981, 'pc_native_counter_concordance': True}
+paper_static64_hot {'points': 145, 'tagged_violations': 3654, 'unique_violating_labeled_pc_point_pairs': 72, 'repeated_after_first': 3582, 'top5_pc_weighted_share': 0.9140667761357416, 'pc_native_counter_concordance': True}
+valid_override {'points': 56, 'tagged_violations': 652, 'unique_violating_labeled_pc_point_pairs': 151, 'repeated_after_first': 501, 'top5_pc_weighted_share': 0.7898773006134969, 'pc_native_counter_concordance': True}
+WARMUP 1107 1013
+FINAL_ANALYSIS formal_summary.py
+off {'1': -0.0, '2': -0.0, '3': -0.0}
+paper_static22 {'1': -0.0010865729050842225, '2': -0.0006484390431423536}
+heal22 {'1': -0.0008646921646079334, '2': -0.0005908694560158289}
+heal64 {'1': -0.0003611809056041331, '2': -9.343312010775097e-05}
+heal128 {'1': -0.0005232220406267557, '2': -9.839013135065939e-05}
+valid_override {'1': -0.0, '2': -0.0}
+heal22_clean {'1': -0.0007576598995531027, '2': -0.0005380287381593194}
+heal64_k4 {'1': -0.0003895256326219796, '2': -0.00011708197324051304}
+heal64_compact {'1': -0.0004880433933530229, '2': -0.00023582928910203545}
+heal64_hot {'1': -9.4640809176386e-05, '2': -9.165872039081405e-06}
+native_clear262k {'1': -0.0010432254157804993, '2': -0.0008561599345093882}
+heal64_clear262k {'1': -0.001051496043448479, '2': -0.0008819014276192986}
+paper_static64 {'1': -0.0003387494062120398, '2': 0.00012766518966705222, '3': 0.00018059176303186265}
+paper_static128 {'1': -0.0005812952000895976, '2': -3.626971529957169e-05}
+paper_static64_hot {'1': -0.0001524006469663168, '2': 3.6481670697642774e-05, '3': -1.3561291351282902e-05}
+paper_static128_hot {'1': -8.801376433653451e-05, '2': 6.939288538667087e-05, '3': 3.123571525850411e-05}
+FINAL_ANALYSIS dual_end_pc.py
+NATIVE_OBSERVER 56 equivalent; comparisons 728
+FINAL_ANALYSIS diagnostic_oracle_envelope.py
+{'delta_spec06': 0.0005203115810721206, 'delta_specint': 0.0009833789286622825, 'delta_specfp': 0.00019356949520931408}
+FINAL_ANALYSIS final_evidence.py
+Traceback (most recent call last):
+  File "/nfs/home/wujiabin/work/xs-paper-flow/experiments/pg-mdp-v2-perf-2026/final_evidence.py", line 125, in <module>
+    assert admission_files and peak_slots <= config['max_jobs'], peak_slots
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 26
+Traceback (most recent call last):
+  File "/nfs/home/wujiabin/work/xs-paper-flow/experiments/pg-mdp-v2-perf-2026/finish_after_measurements.py", line 18, in <module>
+    subprocess.run([sys.executable, str(P / name)], env=env, check=True)
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['/usr/bin/python3', '/nfs/home/wujiabin/work/xs-paper-flow/experiments/pg-mdp-v2-perf-2026/final_evidence.py']' returned non-zero exit status 1.

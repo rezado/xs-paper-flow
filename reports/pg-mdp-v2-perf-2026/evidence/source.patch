@@ -1,0 +1,691 @@
+diff --git a/configs/common/xiangshan.py b/configs/common/xiangshan.py
+index ef938aca94..dda6a2e86b 100644
+--- a/configs/common/xiangshan.py
++++ b/configs/common/xiangshan.py
+@@ -953,6 +953,20 @@ def xiangshan_system_init(*, smt=False):
+     _warn_if_deprecated_xiangshan_entrypoint()
+     # Add args
+     parser = argparse.ArgumentParser()
++    parser.add_argument("--pg-mdp", action="store_true",
++                        help="Freeze warmup load-PC labels and bypass Store Sets")
++    parser.add_argument("--pg-mdp-policy", type=int, choices=[0, 1, 2], default=0)
++    parser.add_argument("--pg-mdp-revoke-entries", type=int,
++                        choices=[64, 256, 1024], default=1024)
++    parser.add_argument("--pg-mdp-revoke-threshold", type=int,
++                        choices=[1, 2, 4], default=1)
++    parser.add_argument("--pg-mdp-exclude-warmup-violators", action="store_true")
++    parser.add_argument("--pg-mdp-audit", action="store_true")
++    parser.add_argument("--pg-mdp-distance", type=int, default=22)
++    parser.add_argument("--pg-mdp-min-executions", type=int, default=100)
++    parser.add_argument("--pg-mdp-max-near-percent", type=int, default=5)
++    parser.add_argument("--ssit-size", type=int,
++                        choices=[32, 64, 128, 256, 512, 1024])
+     Options.addCommonOptions(parser, configure_xiangshan=True)
+     parser.set_defaults(smt=smt)
+     Options.addXiangshanFSOptions(parser)
+diff --git a/configs/example/kmhv3.py b/configs/example/kmhv3.py
+index a0eb1cc671..5bcccd73b8 100644
+--- a/configs/example/kmhv3.py
++++ b/configs/example/kmhv3.py
+@@ -63,6 +63,16 @@ def setKmhV3Params(args, system):
+         cpu.numPhysFloatRegs = 256
+         cpu.enable_storeSet_train = True
+         cpu.EnablePHASTMDP = False
++        if args.ssit_size is not None:
++            cpu.SSITSize = args.ssit_size
++        if args.pg_mdp:
++            cpu._pg_mdp_config = (args.pg_mdp_distance,
++                                  args.pg_mdp_min_executions,
++                                  args.pg_mdp_max_near_percent,
++                                  args.pg_mdp_policy, args.pg_mdp_revoke_entries,
++                                  args.pg_mdp_revoke_threshold,
++                                  args.pg_mdp_exclude_warmup_violators,
++                                  args.pg_mdp_audit)
+ 
+         # dispatch
+         cpu.enableDispatchStage = False
+diff --git a/src/cpu/o3/BaseO3CPU.py b/src/cpu/o3/BaseO3CPU.py
+index 0b62a5a86c..ff11652b2f 100644
+--- a/src/cpu/o3/BaseO3CPU.py
++++ b/src/cpu/o3/BaseO3CPU.py
+@@ -112,6 +112,7 @@ class BaseO3CPU(BaseCPU):
+         matrix_mem_port = RequestPort("Matrix memory timing port")
+     cxx_exports = [
+         PyBindMethod("addHintDownStream"),
++        PyBindMethod("configurePGMDP"),
+     ]
+ 
+     def __init__(self, **kwargs):
+@@ -125,6 +126,8 @@ class BaseO3CPU(BaseCPU):
+         assert len(self._downstream_pf) <= 1
+         if len(self._downstream_pf):
+             self.getCCObject().addHintDownStream(self._downstream_pf[0].getCCObject())
++        if hasattr(self, "_pg_mdp_config"):
++            self.getCCObject().configurePGMDP(*self._pg_mdp_config)
+         self.getCCObject().regProbeListeners()
+ 
+     def add_pf_downstream(self, other_prefetcher):
+diff --git a/src/cpu/o3/SConscript b/src/cpu/o3/SConscript
+index aaa8acdc8d..c1f628431e 100755
+--- a/src/cpu/o3/SConscript
++++ b/src/cpu/o3/SConscript
+@@ -30,6 +30,9 @@ import sys
+ 
+ Import('*')
+ 
++GTest('pg_mdp.test', 'pg_mdp.test.cc', 'store_set.cc',
++      with_tag('gem5 trace'))
++
+ if env['CONF']['TARGET_ISA'] != 'null':
+     SimObject('FuncScheduler.py', sim_objects=['FUPool', 'SpecWakeupChannel',
+               'IssuePort', 'IssueQue', 'BaseSelector', 'PAgeSelector', 'Scheduler'])
+diff --git a/src/cpu/o3/cpu.cc b/src/cpu/o3/cpu.cc
+index 0c85cbe4b2..6ce2dcb360 100644
+--- a/src/cpu/o3/cpu.cc
++++ b/src/cpu/o3/cpu.cc
+@@ -47,6 +47,7 @@
+ #include <limits>
+ 
+ #include "arch/riscv/regs/misc.hh"
++#include "base/output.hh"
+ #include "config/the_isa.hh"
+ #include "cpu/activity.hh"
+ #include "cpu/checker/cpu.hh"
+@@ -1459,9 +1460,74 @@ CPU::addInst(const DynInstPtr &inst)
+     return --(instList.end());
+ }
+ 
++CPU::PGMDPStats::PGMDPStats(CPU *cpu)
++    : statistics::Group(cpu, "pgmdp"),
++      ADD_STAT(loadQueries, statistics::units::Count::get(),
++               "Actual load MDP lookups, excluding barriers and PG bypasses"),
++      ADD_STAT(bypassedLoads, statistics::units::Count::get(),
++               "Frozen annotated loads bypassing MDP lookup"),
++      ADD_STAT(suppressedUpdates, statistics::units::Count::get(),
++               "Violation training calls suppressed for annotated loads"),
++      ADD_STAT(taggedViolations, statistics::units::Count::get(),
++               "Distinct annotated dynamic loads reporting a RAW violation"),
++      ADD_STAT(revocations, statistics::units::Count::get(),
++               "Sticky revocation buckets reaching the violation threshold"),
++      ADD_STAT(warmupViolations, statistics::units::Count::get(),
++               "Native warmup RAW violations observed without policy changes"),
++      ADD_STAT(annotatedPCs, statistics::units::Count::get(),
++               "Static load PCs frozen at warmup end"),
++      ADD_STAT(profiledPCs, statistics::units::Count::get(),
++               "Static load PCs observed in warmup"),
++      ADD_STAT(profileLoadSamples, statistics::units::Count::get(),
++               "Architectural warmup load samples"),
++      ADD_STAT(profileNearLoads, statistics::units::Count::get(),
++               "Warmup loads overlapping the last threshold stores"),
++      ADD_STAT(frozen, statistics::units::Count::get(),
++               "Whether annotations have been frozen")
++{
++    revocations.functor([cpu] { return cpu->pgMDP->revocationCount(); });
++    warmupViolations.functor([cpu] { return cpu->pgMDP->warmupViolationCount(); });
++    annotatedPCs.functor([cpu] { return cpu->pgMDP->annotatedPCs(); });
++    profiledPCs.functor([cpu] { return cpu->pgMDP->profiledPCs(); });
++    profileLoadSamples.functor([cpu] { return cpu->pgMDP->loadSamples(); });
++    profileNearLoads.functor([cpu] { return cpu->pgMDP->nearLoadSamples(); });
++    frozen.functor([cpu] { return cpu->pgMDP->isFrozen(); });
++}
++
++void
++CPU::configurePGMDP(unsigned distance, uint64_t min_executions,
++                    unsigned max_near_percent, unsigned policy,
++                    unsigned revoke_entries, unsigned revoke_threshold,
++                    bool exclude_warmup_violators, bool audit)
++{
++    fatal_if(!warmupInstCount || numThreads != 1,
++             "PG-MDP warmup profiling requires native warmup and one thread");
++    fatal_if(iew.instQueue.usesPHAST(0) || !distance || !min_executions ||
++             max_near_percent > 100 || pgMDP,
++             "Invalid PG-MDP Store Sets configuration");
++    pgMDP = std::make_unique<PGMDP>(distance, min_executions, max_near_percent,
++        policy, revoke_entries, revoke_threshold, exclude_warmup_violators, audit);
++    pgMDPStats = std::make_unique<PGMDPStats>(this);
++    if (audit) {
++        statistics::registerDumpCallback([this]() {
++            auto file = simout.create("pgmdp_pc.csv", false, true);
++            pgMDP->writeAudit(*file->stream());
++            simout.close(file);
++        });
++    }
++}
++
+ void
+ CPU::instDone(ThreadID tid, const DynInstPtr &inst)
+ {
++    if (pgMDP && inst->effAddrValid() &&
++        inst->getFault() == NoFault) {
++        if (inst->isStore() || inst->isAtomic())
++            pgMDP->recordStore(inst->physEffAddr, inst->effSize);
++        else if (inst->isLoad() && !inst->isDataPrefetch())
++            pgMDP->recordLoad(inst->pcState().instAddr(), inst->physEffAddr,
++                              inst->effSize);
++    }
+     if (!inst->isMicroop() || inst->isLastMicroop()) {
+         thread[tid]->numInst++;
+         thread[tid]->threadStats.numInsts++;
+@@ -1498,6 +1564,18 @@ CPU::instDone(ThreadID tid, const DynInstPtr &inst)
+             fprintf(stderr, "Will trigger stat dump and reset\n");
+             statistics::schedStatEvent(true, true, curTick(), 0);
+             scheduleInstStop(tid,0,"Will trigger stat dump and reset");
++            if (pgMDP) {
++                pgMDP->freeze();
++                const auto &labels = pgMDP->annotatedLoads();
++                std::vector<uint64_t> pcs(labels.begin(), labels.end());
++                std::sort(pcs.begin(), pcs.end());
++                auto file = simout.create("pgmdp_labels.txt", false, true);
++                auto &out = *file->stream();
++                out << "# Frozen load PCs at native warmup end\n" << std::hex;
++                for (auto pc : pcs)
++                    out << "0x" << pc << '\n';
++                simout.close(file);
++            }
+             warmup_done = true;
+         }
+     }
+diff --git a/src/cpu/o3/cpu.hh b/src/cpu/o3/cpu.hh
+index 7603abaede..b9acb85db7 100644
+--- a/src/cpu/o3/cpu.hh
++++ b/src/cpu/o3/cpu.hh
+@@ -67,6 +67,7 @@
+ #include "cpu/o3/limits.hh"
+ #include "cpu/o3/mlp_predictor.hh"
+ #include "cpu/o3/perfCCT.hh"
++#include "cpu/o3/pg_mdp.hh"
+ #include "cpu/o3/rename.hh"
+ #include "cpu/o3/rob.hh"
+ #include "cpu/o3/scoreboard.hh"
+@@ -413,6 +414,29 @@ class CPU : public BaseCPU
+     /** Function to tell the CPU that an instruction has completed. */
+     void instDone(ThreadID tid, const DynInstPtr &inst);
+ 
++    // Runtime-only simulator annotation controls preserve the OFF INI schema.
++    void configurePGMDP(unsigned distance, uint64_t min_executions,
++                        unsigned max_near_percent, unsigned policy,
++                        unsigned revoke_entries, unsigned revoke_threshold,
++                        bool exclude_warmup_violators, bool audit);
++    std::unique_ptr<PGMDP> pgMDP;
++    struct PGMDPStats : public statistics::Group
++    {
++        PGMDPStats(CPU *cpu);
++        statistics::Scalar loadQueries;
++        statistics::Scalar bypassedLoads;
++        statistics::Scalar suppressedUpdates;
++        statistics::Scalar taggedViolations;
++        statistics::Value revocations;
++        statistics::Value warmupViolations;
++        statistics::Value annotatedPCs;
++        statistics::Value profiledPCs;
++        statistics::Value profileLoadSamples;
++        statistics::Value profileNearLoads;
++        statistics::Value frozen;
++    };
++    std::unique_ptr<PGMDPStats> pgMDPStats;
++
+     /** Remove an instruction from the front end of the list.  There's
+      *  no restriction on location of the instruction.
+      */
+diff --git a/src/cpu/o3/mem_dep_unit.cc b/src/cpu/o3/mem_dep_unit.cc
+index 5de5f6e693..4b8f22f5c7 100644
+--- a/src/cpu/o3/mem_dep_unit.cc
++++ b/src/cpu/o3/mem_dep_unit.cc
+@@ -304,7 +304,15 @@ MemDepUnit::insert(const DynInstPtr &inst, const BranchHistory &branchHistory)
+         producing_stores.insert(std::end(producing_stores),
+                                 std::begin(storeBarrierSNs),
+                                 std::end(storeBarrierSNs));
++    } else if (inst->isLoad() && cpu->pgMDP &&
++               cpu->pgMDP->bypass(inst->pcState().instAddr(),
++                   cpu->pgMDP->usesSSITValid() &&
++                   depPred.hasEntry(inst->pcState().instAddr()))) {
++        ++cpu->pgMDPStats->bypassedLoads;
++        cpu->pgMDP->recordBypass(inst->pcState().instAddr());
+     } else if (inst->isLoad()) {
++        if (cpu->pgMDPStats)
++            ++cpu->pgMDPStats->loadQueries;
+         if (enablePHASTMDP) {
+             phast_pred = phastPred.checkInst(inst->pcState().instAddr(),
+                                              inst->seqNum, branchHistory,
+@@ -721,6 +729,12 @@ MemDepUnit::violation(InstSeqNum store_seq_num, Addr store_pc,
+         } else {
+             ++stats.mdpUnpredictedViolations;
+         }
++        if (cpu->pgMDP) {
++            const auto pc = violating_load->pcState().instAddr();
++            if (cpu->pgMDP->annotated(pc))
++                ++cpu->pgMDPStats->taggedViolations;
++            cpu->pgMDP->recordViolation(pc);
++        }
+         violating_load->memDepInfo.violationCounted = true;
+     }
+ 
+@@ -738,7 +752,12 @@ MemDepUnit::violation(InstSeqNum store_seq_num, Addr store_pc,
+         violating_load->memDepInfo.violationTrained = true;
+         ++stats.phastViolationUpdates;
+     } else {
+-        depPred.violation(store_pc, violating_load->pcState().instAddr());
++        if (!cpu->pgMDP) {
++            depPred.violation(store_pc, violating_load->pcState().instAddr());
++        } else if (!cpu->pgMDP->train(depPred, store_pc,
++                                     violating_load->pcState().instAddr())) {
++            ++cpu->pgMDPStats->suppressedUpdates;
++        }
+     }
+ }
+ 
+diff --git a/src/cpu/o3/pg_mdp.hh b/src/cpu/o3/pg_mdp.hh
+new file mode 100644
+index 0000000000..f77c4ed4f1
+--- /dev/null
++++ b/src/cpu/o3/pg_mdp.hh
+@@ -0,0 +1,210 @@
++// SPDX-License-Identifier: BSD-3-Clause
++#ifndef __CPU_O3_PG_MDP_HH__
++#define __CPU_O3_PG_MDP_HH__
++
++#include <algorithm>
++#include <cstdint>
++#include <deque>
++#include <ostream>
++#include <unordered_map>
++#include <unordered_set>
++#include <vector>
++
++namespace gem5::o3
++{
++
++/** Warmup-only static labels with optional online violation revocation.
++ * Audit observations never participate in either classifier or revocation.
++ */
++class PGMDP
++{
++  private:
++    struct Range { uint64_t address; unsigned size; };
++    struct Counts {
++        uint64_t executions = 0, near = 0, near64 = 0, near128 = 0;
++        uint64_t warmupViolations = 0;
++        uint64_t roiExecutions = 0, roiNear = 0, roiNear64 = 0, roiNear128 = 0;
++        uint64_t violations = 0, bypassViolations = 0, bypasses = 0;
++    };
++    unsigned distance;
++    uint64_t minExecutions;
++    unsigned maxNearPercent;
++    // 0: paper's permanent bypass; 1: sticky hashed revocation; 2: SSIT valid.
++    unsigned policy;
++    unsigned revokeThreshold;
++    bool excludeWarmupViolators;
++    bool audit;
++    bool frozen = false;
++    std::vector<uint8_t> revoked;
++    std::deque<Range> stores;
++    std::unordered_map<uint64_t, Counts> profile;
++    std::unordered_set<uint64_t> labels;
++    uint64_t samples = 0, nearSamples = 0, staticPCs = 0;
++    uint64_t warmupViolations = 0, revocations = 0;
++
++    unsigned
++    revokeIndex(uint64_t pc) const
++    {
++        // XOR folding, matching Store Sets when entries == SSITSize.
++        unsigned width = 0;
++        for (unsigned n = revoked.size(); n > 1; n >>= 1)
++            ++width;
++        unsigned index = 0;
++        while (pc) {
++            index ^= pc & (revoked.size() - 1);
++            pc >>= width;
++        }
++        return index;
++    }
++
++  public:
++    PGMDP(unsigned distance, uint64_t min_executions, unsigned max_near_percent,
++          unsigned policy = 0, unsigned entries = 1024, unsigned threshold = 1,
++          bool exclude_warmup_violators = false, bool audit = false)
++        : distance(distance), minExecutions(min_executions),
++          maxNearPercent(max_near_percent), policy(policy),
++          revokeThreshold(threshold),
++          excludeWarmupViolators(exclude_warmup_violators), audit(audit),
++          revoked(policy == 1 ? entries : 0, 0)
++    {}
++
++    void
++    recordStore(uint64_t address, unsigned size)
++    {
++        if (!size || (frozen && !audit))
++            return;
++        stores.push_front({address, size});
++        if (stores.size() > (audit ? std::max(128u, distance) : distance))
++            stores.pop_back();
++    }
++
++    void
++    recordLoad(uint64_t pc, uint64_t address, unsigned size)
++    {
++        if (!size || (frozen && !audit))
++            return;
++        unsigned nearest = 0, index = 0;
++        for (const auto &store : stores) {
++            ++index;
++            if (address <= store.address + store.size - 1 &&
++                store.address <= address + size - 1) {
++                nearest = index;
++                break;
++            }
++        }
++        auto &entry = profile[pc];
++        const bool near = nearest && nearest <= distance;
++        const bool near64 = nearest && nearest <= 64;
++        const bool near128 = nearest && nearest <= 128;
++        if (frozen) {
++            ++entry.roiExecutions;
++            entry.roiNear += near;
++            entry.roiNear64 += near64;
++            entry.roiNear128 += near128;
++        } else {
++            ++entry.executions;
++            entry.near += near;
++            entry.near64 += near64;
++            entry.near128 += near128;
++            ++samples;
++            nearSamples += near;
++        }
++    }
++
++    void
++    freeze()
++    {
++        if (frozen)
++            return;
++        for (const auto &[pc, entry] : profile) {
++            if (entry.executions >= minExecutions &&
++                entry.near * 100 <= entry.executions * maxNearPercent &&
++                (!excludeWarmupViolators || !entry.warmupViolations))
++                labels.insert(pc);
++        }
++        staticPCs = profile.size();
++        if (!audit) {
++            profile.clear();
++            profile.rehash(0);
++        }
++        stores.clear();
++        frozen = true;
++    }
++
++    bool annotated(uint64_t pc) const { return frozen && labels.count(pc); }
++    bool
++    bypass(uint64_t pc, bool ssit_valid = false) const
++    {
++        if (!annotated(pc))
++            return false;
++        if (policy == 1)
++            return revoked[revokeIndex(pc)] < revokeThreshold;
++        return policy != 2 || !ssit_valid;
++    }
++    bool usesSSITValid() const { return policy == 2; }
++    bool isFrozen() const { return frozen; }
++    uint64_t annotatedPCs() const { return labels.size(); }
++    uint64_t profiledPCs() const { return frozen ? staticPCs : profile.size(); }
++    uint64_t loadSamples() const { return samples; }
++    uint64_t nearLoadSamples() const { return nearSamples; }
++    uint64_t warmupViolationCount() const { return warmupViolations; }
++    uint64_t revocationCount() const { return revocations; }
++    const std::unordered_set<uint64_t> &annotatedLoads() const { return labels; }
++    void recordBypass(uint64_t pc) { if (audit) ++profile[pc].bypasses; }
++
++    // Called once per dynamic violating load, before native training.
++    void
++    recordViolation(uint64_t pc)
++    {
++        if (!frozen) {
++            ++warmupViolations;
++            ++profile[pc].warmupViolations;
++            return;
++        }
++        if (audit) {
++            ++profile[pc].violations;
++            profile[pc].bypassViolations += bypass(pc);
++        }
++        if (policy == 1 && annotated(pc)) {
++            auto &count = revoked[revokeIndex(pc)];
++            if (count < revokeThreshold && ++count == revokeThreshold)
++                ++revocations;
++        }
++    }
++
++    template<class Predictor>
++    bool
++    train(Predictor &predictor, uint64_t store_pc, uint64_t load_pc) const
++    {
++        if (policy == 0 && bypass(load_pc))
++            return false;
++        predictor.violation(store_pc, load_pc);
++        return true;
++    }
++
++    void
++    writeAudit(std::ostream &out) const
++    {
++        std::vector<uint64_t> pcs;
++        for (const auto &[pc, entry] : profile)
++            pcs.push_back(pc);
++        std::sort(pcs.begin(), pcs.end());
++        out << "pc,label,warmup_exec,warmup_near,warmup_near64,warmup_near128,"
++               "warmup_violations,roi_exec,roi_near,roi_near64,roi_near128,"
++               "roi_violations,bypass_violations,bypasses\n";
++        for (auto pc : pcs) {
++            const auto &e = profile.at(pc);
++            out << "0x" << std::hex << pc << std::dec << ',' << annotated(pc)
++                << ',' << e.executions << ',' << e.near << ',' << e.near64
++                << ',' << e.near128 << ',' << e.warmupViolations
++                << ',' << e.roiExecutions << ',' << e.roiNear
++                << ',' << e.roiNear64 << ',' << e.roiNear128
++                << ',' << e.violations << ',' << e.bypassViolations
++                << ',' << e.bypasses << '\n';
++        }
++    }
++};
++
++} // namespace gem5::o3
++
++#endif
+diff --git a/src/cpu/o3/pg_mdp.test.cc b/src/cpu/o3/pg_mdp.test.cc
+new file mode 100644
+index 0000000000..dfaa214bc5
+--- /dev/null
++++ b/src/cpu/o3/pg_mdp.test.cc
+@@ -0,0 +1,181 @@
++// SPDX-License-Identifier: BSD-3-Clause
++#include <gtest/gtest.h>
++
++#include "cpu/o3/pg_mdp.hh"
++#include "cpu/o3/store_set.hh"
++
++namespace gem5::o3
++{
++
++TEST(PGMDP, MinimumExecutionsAndFrozenROI)
++{
++    PGMDP profile(22, 100, 5);
++    for (int i = 0; i < 100; ++i) {
++        profile.recordLoad(0x100, 0x800, 8);
++        if (i < 99)
++            profile.recordLoad(0x104, 0x900, 8);
++    }
++    EXPECT_FALSE(profile.bypass(0x100));
++    profile.freeze();
++    EXPECT_TRUE(profile.bypass(0x100));
++    EXPECT_FALSE(profile.bypass(0x104));
++    EXPECT_EQ(profile.annotatedPCs(), 1);
++    EXPECT_EQ(profile.annotatedLoads(), std::unordered_set<uint64_t>({0x100}));
++    EXPECT_EQ(profile.profiledPCs(), 2);
++    for (int i = 0; i < 1000; ++i) {
++        profile.recordStore(0x800, 8);
++        profile.recordLoad(0x100, 0x800, 8);
++        profile.recordLoad(0x108, 0xa00, 8);
++    }
++    profile.freeze();
++    EXPECT_TRUE(profile.bypass(0x100));
++    EXPECT_FALSE(profile.bypass(0x108));
++    EXPECT_EQ(profile.loadSamples(), 199);
++    EXPECT_EQ(profile.annotatedLoads(), std::unordered_set<uint64_t>({0x100}));
++}
++
++TEST(PGMDP, FivePercentBoundaryAndByteOverlap)
++{
++    PGMDP profile(8, 100, 5);
++    profile.recordStore(0x800, 8);
++    for (int i = 0; i < 100; ++i) {
++        profile.recordLoad(0x100, i < 5 ? 0x804 : 0x900, 4);
++        profile.recordLoad(0x104, i < 6 ? 0x7fc : 0x900, 8);
++    }
++    profile.freeze();
++    EXPECT_TRUE(profile.bypass(0x100));
++    EXPECT_FALSE(profile.bypass(0x104));
++    EXPECT_EQ(profile.nearLoadSamples(), 11);
++}
++
++TEST(PGMDP, StoreDistanceInclusiveBoundary)
++{
++    PGMDP profile(8, 1, 0);
++    profile.recordStore(0x800, 8);
++    for (int i = 0; i < 7; ++i)
++        profile.recordStore(0x900 + i * 8, 8);
++    profile.recordLoad(0x100, 0x800, 8);
++    profile.recordStore(0xa00, 8);
++    profile.recordLoad(0x104, 0x800, 8);
++    profile.freeze();
++    EXPECT_FALSE(profile.bypass(0x100));
++    EXPECT_TRUE(profile.bypass(0x104));
++}
++
++TEST(PGMDP, RealStoreSetsRollbackSuppressionAndSmallTables)
++{
++    for (int entries : {128, 256, 1024}) {
++        StoreSet predictor;
++        predictor.init(250000, 1048576, entries, 32, 4);
++        PGMDP profile(22, 1, 5);
++        profile.recordLoad(0x100, 0x800, 8);
++        // Before the freeze, native Store Sets training is preserved.
++        EXPECT_TRUE(profile.train(predictor, 0x100, 0x100));
++        predictor.insertStore(0x100, 10, 0, Cycles(1));
++        EXPECT_EQ(predictor.checkInst(0x100).size(), 1);
++        predictor.clear();
++        profile.freeze();
++        EXPECT_FALSE(profile.train(predictor, 0x100, 0x100));
++        predictor.insertStore(0x100, 11, 0, Cycles(2));
++        EXPECT_TRUE(predictor.checkInst(0x100).empty());
++        // An unseen/unlabeled load still allocates both normal tables.
++        EXPECT_TRUE(profile.train(predictor, 0x104, 0x104));
++        predictor.insertStore(0x104, 12, 0, Cycles(3));
++        EXPECT_EQ(predictor.checkInst(0x104).size(), 1);
++    }
++}
++
++TEST(PGMDP, OffHasNoAnnotationsAndUsesNativeStoreSets)
++{
++    // Production OFF leaves the optional profile null and calls StoreSet
++    // directly; no profile or statistics object exists.
++    StoreSet predictor;
++    predictor.init(250000, 1048576, 1024, 32, 4);
++    predictor.violation(0x100, 0x100);
++    predictor.insertStore(0x100, 42, 0, Cycles(1));
++    EXPECT_EQ(predictor.checkInst(0x100), std::vector<InstSeqNum>({42}));
++    predictor.issued(0x100, 42, true);
++    EXPECT_TRUE(predictor.checkInst(0x100).empty());
++}
++
++TEST(PGMDP, FirstViolationRevokesAndRestoresRealStoreSets)
++{
++    StoreSet predictor;
++    predictor.init(250000, 1048576, 1024, 32, 4);
++    PGMDP profile(22, 1, 5, 1);
++    profile.recordLoad(0x100, 0x800, 8);
++    profile.freeze();
++    EXPECT_TRUE(profile.bypass(0x100));
++    profile.recordViolation(0x100);
++    EXPECT_FALSE(profile.bypass(0x100));
++    EXPECT_TRUE(profile.annotated(0x100));
++    EXPECT_EQ(profile.revocationCount(), 1);
++    EXPECT_TRUE(profile.train(predictor, 0x100, 0x100));
++    predictor.insertStore(0x100, 42, 0, Cycles(1));
++    EXPECT_EQ(predictor.checkInst(0x100), std::vector<InstSeqNum>({42}));
++    predictor.clear();
++    EXPECT_FALSE(profile.bypass(0x100));
++    profile.recordViolation(0x100);
++    EXPECT_EQ(profile.revocationCount(), 1);
++}
++
++TEST(PGMDP, RevocationCollisionIsConservativeAndThresholdIsExact)
++{
++    PGMDP profile(22, 1, 5, 1, 64, 2);
++    // XOR-fold(0x100,6) == XOR-fold(0x141,6).
++    profile.recordLoad(0x100, 0x800, 8);
++    profile.recordLoad(0x141, 0x900, 8);
++    profile.freeze();
++    profile.recordViolation(0x100);
++    EXPECT_TRUE(profile.bypass(0x100));
++    profile.recordViolation(0x100);
++    EXPECT_FALSE(profile.bypass(0x100));
++    EXPECT_FALSE(profile.bypass(0x141));
++    EXPECT_EQ(profile.annotatedPCs(), 2);
++}
++
++TEST(PGMDP, SSITValidOverridesHintAndAllowsTraining)
++{
++    StoreSet predictor;
++    predictor.init(250000, 1048576, 1024, 32, 4);
++    PGMDP profile(22, 1, 5, 2);
++    profile.recordLoad(0x100, 0x800, 8);
++    profile.freeze();
++    EXPECT_TRUE(profile.bypass(0x100, predictor.hasEntry(0x100)));
++    EXPECT_TRUE(profile.train(predictor, 0x100, 0x100));
++    EXPECT_FALSE(profile.bypass(0x100, predictor.hasEntry(0x100)));
++    predictor.insertStore(0x100, 42, 0, Cycles(1));
++    EXPECT_EQ(predictor.checkInst(0x100), std::vector<InstSeqNum>({42}));
++}
++
++TEST(PGMDP, WarmupViolatorFilterDoesNotChangeWarmupPrediction)
++{
++    StoreSet predictor;
++    predictor.init(250000, 1048576, 1024, 32, 4);
++    PGMDP profile(22, 1, 5, 1, 1024, 1, true);
++    profile.recordLoad(0x100, 0x800, 8);
++    profile.recordLoad(0x104, 0x900, 8);
++    profile.recordViolation(0x100);
++    EXPECT_TRUE(profile.train(predictor, 0x100, 0x100));
++    EXPECT_TRUE(predictor.hasEntry(0x100));
++    profile.freeze();
++    EXPECT_FALSE(profile.annotated(0x100));
++    EXPECT_TRUE(profile.bypass(0x104));
++    EXPECT_EQ(profile.warmupViolationCount(), 1);
++}
++
++TEST(PGMDP, ROIAuditCannotChangeFrozenLabels)
++{
++    PGMDP profile(22, 1, 5, 1, 1024, 1, false, true);
++    profile.recordLoad(0x100, 0x800, 8);
++    profile.freeze();
++    profile.recordStore(0x800, 8);
++    for (int i = 0; i < 1000; ++i)
++        profile.recordLoad(0x100, 0x800, 8);
++    profile.freeze();
++    EXPECT_TRUE(profile.bypass(0x100));
++    EXPECT_EQ(profile.loadSamples(), 1);
++    EXPECT_EQ(profile.nearLoadSamples(), 0);
++}
++
++} // namespace gem5::o3
+diff --git a/src/cpu/o3/store_set.hh b/src/cpu/o3/store_set.hh
+index 573d4eea2e..dfa6bcd32a 100644
+--- a/src/cpu/o3/store_set.hh
++++ b/src/cpu/o3/store_set.hh
+@@ -115,6 +115,7 @@ class StoreSet
+     /** Debug function to dump the contents of the store list. */
+     void dump();
+     bool checkInstStrict(Addr pc);
++    bool hasEntry(Addr pc) { return validSSIT[calcIndexSSIT(pc)]; }
+   private:
+ 
+     uint64_t lastClearPeriodCycle=0;

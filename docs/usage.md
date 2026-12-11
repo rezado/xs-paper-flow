@@ -21,7 +21,7 @@ xs-paper-flow start --paper papers/my-paper.pdf --title "我的优化论文" \
 {"paper": "https://example.org/paper.pdf", "title": "我的优化论文", "goal": "先验证机制"}
 ```
 
-生成 `experiment.json`、`paper_spec.json`、`flow_config.json`、`ai_task.md`。建项不检查测量环境、不编译、不仿真。把任务书和[AI 入口操作手册](../prompts/ai_entrypoint.md)交给 AI，由其自主读论文、完善规格、隔离实现、记录构建回执、补参数与计数器、推进流程和输出离线战报。
+生成 `experiment.json`、`paper_spec.json`、`flow_config.json`、`ai_task.md`。建项不检查测量环境、不编译、不仿真。把任务书和[AI 入口操作手册](../prompts/ai_entrypoint.md)交给 AI，由其按当前 Git/worktree 规则实施、补齐规格与构建/环境证据、推进流程和输出离线战报。
 
 ## 极简 experiment.json
 
@@ -82,7 +82,7 @@ AI 可以在 experiment.json 后补 `worktree`、`build_info`、`dataset`、`bas
 
 `build_info.json` 由实际构建产生，含 git_sha、binary、build_receipt、source_patch；回执须有 complete=true、成功的 unit_build 和 unit_tests。隔离实现需初始化 DRAMsim3 依赖；复用私有依赖时显式设置 XS_DRAMSIM3_ROOT。源基线、REF、profile 和原始测量证据保持只读。
 
-## 七阶段与审计
+## 阶段与审计
 
 ```bash
 xs-paper-flow paper-stage --experiment experiments/my-paper/experiment.json spec
@@ -90,23 +90,28 @@ xs-paper-flow flow --config experiments/my-paper/flow_config.json \
   --state experiments/my-paper/flow_state.json
 ```
 
-固定七阶段的动作依次为：
+GEM5 默认六阶段的动作依次为：
 
 1. `spec`：校验 paper_spec.json 契约，输出 spec_receipt.json，不查库；模板通过契约不代表完成论文语义审阅。
 2. `freeze`：校验实际构建、冻结各变体的 manifest 与 ledger，拒绝覆盖其他身份的测量。
 3. `gate1`：完整同二进制基线审计、冻结基线功能等价性及候选压力/护栏点，校验显式声明的观察计数器。
 4. `evaluate`：候选按既有 29/55/145 点漏斗递进。
 5. `diagnose`：执行 diagnostics.diagnose，诊断赢家与退化点；默认不生成历史上下文。
-6. `adapt`：汇集已声明变体的实测诊断，供 AI 判断是否需新增适配候选。
-7. `finalize`：重新核验原始证据，输出 experiment_summary.json、兼容 mvp_summary.json 与 audit_verdict.json。
+6. `finalize`：重新核验原始证据，输出 experiment_summary.json、兼容 mvp_summary.json 与 audit_verdict.json。
+
+`flow` 会连续执行配置中的全部阶段。最终 CI 证据尚未到齐时，使用 `paper-stage` 单步执行到 `diagnose`，完成 CI 结果入账后再执行 `finalize`；详见[通用 agent 流程](../prompts/ai_entrypoint.md)。
 
 建项时未知候选，因此 flow 使用固定阶段回执，AI 补 variants 后不需重建流程文件。只有 off 时不能推进正式评测。Gate1 和最终回执保持 audit_verdict 契约检查；`flow` 用配置哈希和锁支持断点恢复，同一测量身份不得重复启动。
 
 正式测量为原生 20M warmup + 20M ROI、seed1、DiffTest、mem-dedup、TEA/DIP。29/55 点只作子集估计，full_signoff=false；不同 profile、覆盖率及窗口不能混算。未测值保持 null。最终即使完成报告，也不自动接受优化。
 
+最终性能验收默认由目标仓库的正式 CI 执行。GEM5 本地/SSH 测量和 RTL Tier 0–2 用于筛选与诊断；候选通过快筛后，先启动覆盖冻结范围的 CI，再把 CI 原始结果与 run 身份纳入最终证据。CI 不可用或证据未完成时保持“待 CI”，不以本地全量结果替代。执行顺序见[通用 agent 流程](../prompts/ai_entrypoint.md)。
+
 runner 只允许 node029、node030、node031、node032、node034、node036、node037、node038、node039、node040、node041、node042。**node033 / node035 禁止任何仿真调度。** 准入检查 CPU busy≤70%、内存≥100GiB、每节点 GEM5<24，本任务总并发≤64；每进程使用独立输出与 DRAM 工作目录。
 
-角色模板位于 prompts/，包含 `rtl_implementer`，按需使用 `agent`：
+GEM5 的 `adapt` 仅汇集诊断，不再进入默认 flow；RTL 的 `adapt` 仍负责实际轮次决策。分析与下一轮选择记录在现有诊断/实验记录，无需额外审阅文件。
+
+所有角色共享 `prompts/ai_entrypoint.md`，按需使用 `agent`；角色仅区分职责和读写权限：
 
 ```bash
 xs-paper-flow agent paper_analyst --context task.md --workspace /path/to/worktree \

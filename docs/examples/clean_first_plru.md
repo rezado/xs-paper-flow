@@ -97,3 +97,13 @@ DRAMsim3 定向微基准展示双面性：64 条冷脏行与 12/20 条干净读�
 后续获得原件后，应固定 baseline/候选 source、binary、配置、REF、DRAMsim3、profile/checkpoint、seed、RAM、warmup/ROI 与终止口径，先对每个 Tier 2 baseline 比较全部 native 帧时间戳/计数器多值集合到 **0 cycle、0 指令偏差**。再用完整 0.3c population 和原始权重验证收益及回退分布。新的 [RTL 门禁](../rtl_migration.md) 将此过程落实为可执行校验；本历史五点数据不会被伪装为它的已通过输入。
 
 可复用的链条是：GEM5 线索 → 契约淘汰无触发 L2 → 首版 TrueLRU 暴露成本与回退 → RTL 原生 0-bit 树重构 → Step 0 与正交消融 → 0-bit 组合取得明确局部收益 → 官方口径对齐与完整覆盖验收。最后一步没有原件时保持待验收；“持续探索”也必须保留反例、受预算约束并诚实界定证据。
+
+## 2026-12-11 后续证据与下一步
+
+本节引用新增的 [followup 分析](../../experiments/rtl-l3-clean-plru-followup-20261211/analysis.json)、[运行身份](../../experiments/rtl-l3-clean-plru-followup-20261211/evidence/runtime-identity.json)及[该任务发现](../../experiments/rtl-l3-clean-plru-followup-20261211/findings.md)，不改写上文12月9日快照的未验证状态。本轮只读这些归档产物，未重跑或重新逐项验收145份raw。
+
+followup分析记录145/145两帧完整、DiffTest通过；原profile总分+1.109513%，19点改善、10点回退、116点不变，仍有4个程序回退。它同时明示 `different_seeds=145`：这是对应两组CI运行的观测，不能称为同seed受控消融，也不能据此宣称本地/官方baseline已通过0-cycle对齐。
+
+`soplex/12322` 点回退−1.208320%，stash useless已为0仍慢；分支误预测与执行停顿增加。`gcc/expr4993` 的demand miss与L3 stall均增。因此下一轮不能只“消除useless stash”，也不能把所有尾部合并成一个写回原因。先复用native计数，必要时补victim/dirty分区与WBFull年龄事件的只读观测，完成观测中立验收，再做同seed最小消融。该任务正在推进的探针/构建状态以任务自身记录为准，不当作新候选已取得收益。
+
+可供新agent复用的决定步骤见 [机制深挖流程](../../prompts/ai_entrypoint.md)：看范围内净收益，同时保留反例；区分年龄表示、更新内容与仲裁/吞吐；源契约不成立就drop，成本不成立就重写；官方成绩、同seed机制验证和默认启用分别判断。另一类“计数改善仍不快”的分析见 [MDP案例](mdp.md)。

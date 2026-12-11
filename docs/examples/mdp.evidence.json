@@ -1,0 +1,183 @@
+{
+  "verification": "Selected archived structured results; no new simulation or full raw re-audit on 2026-12-11. Ratios are relative IPC fractions, not percent. Counter totals are unweighted ROI sums.",
+  "sources": {
+    "pg": {
+      "path": "experiments/pg-mdp-2026/pgmdp_comparison.json",
+      "sha256": "eeb5fc57e4e52690057099222e370ebfd99cc5f8fcafe0cec7d537cb0c108c87"
+    },
+    "pg_followup": {
+      "path": "reports/pg-mdp-v2-perf-2026/evidence/formal_summary.json",
+      "sha256": "9e61ba050afdd0c285a07d2d08e9cb3d21a07d26917b8621af6849b51989e8a2"
+    },
+    "pg_delivery": {
+      "path": "reports/pg-mdp-v2-perf-2026/evidence/delivery_checks.json",
+      "sha256": "64bb92d709bf8adfb1d5e16ee6cf42dded09cac220707142afcd458677d3e353"
+    },
+    "oracle": {
+      "path": "experiments/mdp-oracle-upperbound-2026/experiment_summary.json",
+      "sha256": "d44591125b9ff1a37ea1bce6ab75031b7eef79b84eeed12eaa7e98b6ad9df102"
+    },
+    "smb": {
+      "path": "experiments/mdp-smb-breakthrough-2026/register_source/experiment_summary.json",
+      "sha256": "ae4fbcdf84d0cef9ddfc2b92cbbc3799286db65bd0f3144c16e8dcdc6af22006"
+    }
+  },
+  "pg1024_55": {
+    "points": 55,
+    "delta_ipc": -0.0006484390431423555,
+    "positive_log": 0.0002414441970070741,
+    "negative_log": -0.0008900935676737186,
+    "within_variant_query_elimination": 0.7271944165249842,
+    "address_replays": {
+      "before": 1452319.0,
+      "after": 1093456.0
+    },
+    "tagged_pc_violations": {
+      "violating_pc_slice_pairs": 134,
+      "tagged_violations": 5194,
+      "repeated_after_first": 5060,
+      "repeated_fraction": 0.974201001155179
+    }
+  },
+  "pg128_55": {
+    "native128_vs_native1024": -0.0021630040305866474,
+    "pg128_vs_native128": 0.0009971553229288816,
+    "pg128_vs_native1024": -0.0011680055586403843
+  },
+  "pg_followup": {
+    "heal64": {
+      "1": {
+        "points": 29,
+        "metrics": {
+          "delta_spec06": -0.0003611809056041331,
+          "delta_specint": -0.0006758056470169249,
+          "delta_specfp": -0.00013903321562873413
+        },
+        "positive_log": 3.704453543340009e-05,
+        "negative_log": -0.00039829068257062663
+      },
+      "2": {
+        "points": 55,
+        "metrics": {
+          "delta_spec06": -9.343312010775097e-05,
+          "delta_specint": -2.0377626637564594e-05,
+          "delta_specfp": -0.00014499849030169605
+        },
+        "positive_log": 0.00019874702715427887,
+        "negative_log": -0.0002921845124078867
+      }
+    },
+    "paper_static64": {
+      "1": {
+        "points": 29,
+        "metrics": {
+          "delta_spec06": -0.0003387494062120398,
+          "delta_specint": -0.0006216123905758348,
+          "delta_specfp": -0.00013903321562873413
+        },
+        "positive_log": 0.00013649164726284708,
+        "negative_log": -0.0004752984420155874
+      },
+      "2": {
+        "points": 55,
+        "metrics": {
+          "delta_spec06": 0.00012766518966705222,
+          "delta_specint": 0.00028094590067531173,
+          "delta_specfp": 1.9481182723752137e-05
+        },
+        "positive_log": 0.0004087473453420805,
+        "negative_log": -0.0002810903041818504
+      },
+      "3": {
+        "points": 145,
+        "metrics": {
+          "delta_spec06": 0.00018059176303186265,
+          "delta_specint": 0.0002496875856405416,
+          "delta_specfp": 0.000131821114943892
+        },
+        "positive_log": 0.00044457450057050626,
+        "negative_log": -0.0002639990422681057
+      }
+    },
+    "paper_static64_hot": {
+      "1": {
+        "points": 29,
+        "metrics": {
+          "delta_spec06": -0.0001524006469663168,
+          "delta_specint": -0.00028164815935080665,
+          "delta_specfp": -6.115704847338912e-05
+        },
+        "positive_log": 5.1629029743386915e-05,
+        "negative_log": -0.0002040412908683183
+      },
+      "2": {
+        "points": 55,
+        "metrics": {
+          "delta_spec06": 3.6481670697642774e-05,
+          "delta_specint": -6.869510652609973e-05,
+          "delta_specfp": 0.00011073076232707366
+        },
+        "positive_log": 0.00017612830293757997,
+        "negative_log": -0.00013964729767989656
+      },
+      "3": {
+        "points": 145,
+        "metrics": {
+          "delta_spec06": -1.3561291351282902e-05,
+          "delta_specint": -0.0002075874228339562,
+          "delta_specfp": 0.00012342100098849013
+        },
+        "positive_log": 0.0001573411755531348,
+        "negative_log": -0.0001709025588595517
+      }
+    }
+  },
+  "pg_delivery": {
+    "passed": false,
+    "evidence_checks_passed": true,
+    "resource_requirement_met": false
+  },
+  "oracle55": {
+    "scope": "aligned55_subset_estimate",
+    "full_signoff": false,
+    "delta_ipc": {
+      "no_mdp": -0.010949753371481345,
+      "ss_oracle_filter": -5.685967054414017e-05,
+      "oracle_wait": 0.0013214487704414602,
+      "oracle_smb": 0.007114652604421096,
+      "off": 0.0
+    },
+    "wait_over_filter": 0.0013783868156056478,
+    "smb_over_wait": 0.005785558514793898,
+    "limits": "Native LSQ timing, incomplete dynamic truth coverage, residual RAW, ideal bypass bandwidth and inherited VP feedback; not an unconditional hardware upper bound."
+  },
+  "smb": {
+    "register2": {
+      "measured_points": 145,
+      "full_signoff": true,
+      "metrics": {
+        "delta_spec06": 0.00223338031411781,
+        "delta_specint": 0.0019198389627062885,
+        "delta_specfp": 0.0024547626947760783
+      }
+    },
+    "register5": {
+      "measured_points": 145,
+      "full_signoff": true,
+      "metrics": {
+        "delta_spec06": 0.002014945097014831,
+        "delta_specint": 0.0021463229438960143,
+        "delta_specfp": 0.0019222181631280263
+      }
+    },
+    "sq_control": {
+      "measured_points": 55,
+      "full_signoff": false,
+      "metrics": {
+        "delta_spec06": -0.0007500315884505066,
+        "delta_specint": 0.0002621543055336186,
+        "delta_specfp": -0.0014638990101731167
+      }
+    }
+  }
+}

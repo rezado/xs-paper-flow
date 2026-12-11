@@ -1,0 +1,323 @@
+[
+  {
+    "path": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp-v2/src/cpu/o3/pg_mdp.hh",
+    "sha256": "ed9bd4a65bb7be6fec2598b0c4e365913beec0bc19d1976dff8652489d37bede",
+    "anchors": [
+      {
+        "pattern": "void",
+        "lines": [
+          71,
+          81,
+          114,
+          153,
+          156,
+          185
+        ]
+      },
+      {
+        "pattern": "freeze()",
+        "lines": [
+          115
+        ]
+      },
+      {
+        "pattern": "recordViolation",
+        "lines": [
+          157
+        ]
+      },
+      {
+        "pattern": "bool annotated",
+        "lines": [
+          134
+        ]
+      },
+      {
+        "pattern": "bool\n    bypass",
+        "lines": []
+      },
+      {
+        "pattern": "train(Predictor",
+        "lines": [
+          177
+        ]
+      }
+    ]
+  },
+  {
+    "path": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp-v2/src/cpu/o3/cpu.cc",
+    "sha256": "f2f3d5759912487eef58c76a6e8877726f9bb9a09838c491ce4baa01de5e2ef6",
+    "anchors": [
+      {
+        "pattern": "CPU::configurePGMDP",
+        "lines": [
+          1498
+        ]
+      },
+      {
+        "pattern": "CPU::instDone",
+        "lines": [
+          1521
+        ]
+      },
+      {
+        "pattern": "pgMDP->freeze()",
+        "lines": [
+          1568
+        ]
+      }
+    ]
+  },
+  {
+    "path": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp-v2/src/cpu/o3/mem_dep_unit.cc",
+    "sha256": "6bf9141e16a294fd84c97219d4087881fc0ba06d0663c722d77038b3b7b1cd77",
+    "anchors": [
+      {
+        "pattern": "cpu->pgMDP->bypass",
+        "lines": [
+          308
+        ]
+      },
+      {
+        "pattern": "enableReplayBasedMDP && inst->isLoad()",
+        "lines": [
+          339,
+          395
+        ]
+      },
+      {
+        "pattern": "cpu->pgMDP->recordViolation",
+        "lines": [
+          736
+        ]
+      },
+      {
+        "pattern": "cpu->pgMDP->train",
+        "lines": [
+          757
+        ]
+      }
+    ]
+  },
+  {
+    "path": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp-v2/src/cpu/o3/store_set.cc",
+    "sha256": "7c3ebabee8d81983b437253ca3fc08bcab4712cb9f3f80d8c7574a533a97a156",
+    "anchors": [
+      {
+        "pattern": "StoreSet::violation",
+        "lines": [
+          155
+        ]
+      },
+      {
+        "pattern": "StoreSet::checkClear",
+        "lines": [
+          235
+        ]
+      },
+      {
+        "pattern": "delta_cycle > clearPeriodThreshold",
+        "lines": [
+          242
+        ]
+      },
+      {
+        "pattern": "StoreSet::checkInst",
+        "lines": [
+          295,
+          309
+        ]
+      },
+      {
+        "pattern": "StoreSet::XORFold",
+        "lines": [
+          463
+        ]
+      }
+    ]
+  },
+  {
+    "path": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp-v2/src/cpu/o3/lsq_unit.cc",
+    "sha256": "8cb42868369c9febc7111c4a51e4a0a1f24b013a9ac1679b097d0d16d0603bf0",
+    "anchors": [
+      {
+        "pattern": "Replay-based MDP gates",
+        "lines": [
+          3554
+        ]
+      },
+      {
+        "pattern": "wait_stores.empty()",
+        "lines": [
+          3625
+        ]
+      },
+      {
+        "pattern": "++stats.rawMemOrderViolation",
+        "lines": [
+          1204
+        ]
+      }
+    ]
+  },
+  {
+    "path": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp-v2/configs/common/xiangshan.py",
+    "sha256": "6de00cfe1bdc0cc1fe87e0607f11165ac10da64eaa8bdaf3dd40e3eab18391c0",
+    "anchors": [
+      {
+        "pattern": "def configure_kmhv3_rob",
+        "lines": [
+          938
+        ]
+      },
+      {
+        "pattern": "default_entries = 160",
+        "lines": [
+          946
+        ]
+      }
+    ]
+  },
+  {
+    "path": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp-v2/configs/example/kmhv3.py",
+    "sha256": "39d910bf2b5414dad1122988684bf7208f0bdf14f9c0e8808879c4f87b5c8396",
+    "anchors": [
+      {
+        "pattern": "cpu.SQEntries = 64",
+        "lines": [
+          146
+        ]
+      },
+      {
+        "pattern": "cpu.StoreQueueMultiple = 2",
+        "lines": [
+          147
+        ]
+      }
+    ]
+  },
+  {
+    "path": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp-v2/src/cpu/o3/BaseO3CPU.py",
+    "sha256": "5144bd1d28cd35685975b2a1bf5324699c879ae982894afb9d76fc4ebb0f147f",
+    "anchors": [
+      {
+        "pattern": "store_set_clear_period",
+        "lines": [
+          293
+        ]
+      },
+      {
+        "pattern": "store_set_clear_thres",
+        "lines": [
+          297
+        ]
+      },
+      {
+        "pattern": "LFSTSize =",
+        "lines": [
+          296
+        ]
+      },
+      {
+        "pattern": "LFSTEntrySize =",
+        "lines": [
+          298
+        ]
+      },
+      {
+        "pattern": "SSITSize =",
+        "lines": [
+          299
+        ]
+      }
+    ]
+  },
+  {
+    "path": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp/src/cpu/o3/pg_mdp.hh",
+    "sha256": "7be113ec40d811610285a5f1686ae1957f369a4f305811472fafab1a2637e75a",
+    "anchors": [
+      {
+        "pattern": "train(Predictor",
+        "lines": [
+          96
+        ]
+      },
+      {
+        "pattern": "bypass(load_pc)",
+        "lines": [
+          98
+        ]
+      },
+      {
+        "pattern": "suppressedUpdates",
+        "lines": []
+      },
+      {
+        "pattern": "taggedViolations",
+        "lines": []
+      }
+    ]
+  },
+  {
+    "path": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp/src/cpu/o3/mem_dep_unit.cc",
+    "sha256": "86a1373a8382e47c21e87c571c65136797b7be1b2e5749fde4a12deecede120e",
+    "anchors": [
+      {
+        "pattern": "train(Predictor",
+        "lines": []
+      },
+      {
+        "pattern": "bypass(load_pc)",
+        "lines": []
+      },
+      {
+        "pattern": "suppressedUpdates",
+        "lines": [
+          753
+        ]
+      },
+      {
+        "pattern": "taggedViolations",
+        "lines": [
+          731
+        ]
+      }
+    ]
+  },
+  {
+    "path": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp-v2/src/cpu/o3/lsq.cc",
+    "sha256": "dffba6114d781c4281a0a3c208c22e997c722039798ee7c4d4b81b9d85ad44c9",
+    "anchors": [
+      {
+        "pattern": "stats.sqAvgEntryNum[tid] = thread[tid].numStores();",
+        "lines": [
+          941
+        ]
+      },
+      {
+        "pattern": "logicalFreeStoreEntries(tid) < enqueueWidth",
+        "lines": [
+          952
+        ]
+      },
+      {
+        "pattern": "SQEntries = physicalSQEntries * storeQueueMultiple;",
+        "lines": [
+          717
+        ]
+      }
+    ]
+  },
+  {
+    "path": "/nfs/home/wujiabin/work/GEM5-wt-paperflow-pg-mdp-v2/src/cpu/o3/lsq_unit.hh",
+    "sha256": "9a287030ed75b7a95d8b192d8d8d5095120bb214419c7be7ef5b4eeb8d7079ae",
+    "anchors": [
+      {
+        "pattern": "int numStores() const { return storeQueue.size(); }",
+        "lines": [
+          448
+        ]
+      }
+    ]
+  }
+]

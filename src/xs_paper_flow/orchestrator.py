@@ -1,4 +1,4 @@
-"""Seven durable stages with explicit evidence gates and optional spec approval."""
+"""Durable evidence stages, optional adaptation and scoped agent tasks."""
 
 from __future__ import annotations
 
@@ -14,6 +14,13 @@ from .schemas import validate
 
 STAGES = ('paper_spec', 'implementation', 'gate1', 'evaluation', 'diagnosis', 'adaptation', 'audit_report')
 ROLES = ('paper_analyst', 'gem5_implementer', 'rtl_implementer', 'perf_diagnostician', 'independent_auditor')
+ROLE_TASKS = {
+    'paper_analyst': 'Read-only: verify source claims and target contracts; return falsifiable hypotheses and evidence.',
+    'gem5_implementer': 'Implement only the assigned GEM5 change in the checkout allowed by current Git rules; preserve baseline and unrelated work.',
+    'rtl_implementer': 'Implement only the assigned RTL change after contract/cost review; preserve default-off and per-round evidence.',
+    'perf_diagnostician': 'Read-only: analyze measured positive/negative contributions, actual activation, alternatives, and the next discriminating experiment.',
+    'independent_auditor': 'Read-only: independently verify source/run identity, correctness, scope, score, resource constraints, and unknowns.',
+}
 AGENT_SCHEMA = {
     'type': 'object', 'additionalProperties': False,
     'properties': {
@@ -35,7 +42,11 @@ def call_agent(role, context, workspace, output, response_schema=None, history_c
     output.mkdir(parents=True, exist_ok=True)
     schema = output / 'response.schema.json'
     save(schema, response_schema or AGENT_SCHEMA)
-    prompt = (ROOT / 'prompts' / (role + '.md')).read_text() + '\n\nTask context:\n' + context
+    prompt = (f'Flow repository: {ROOT}\nRole: {role}\n'
+              f'Responsibility: {ROLE_TASKS[role]}\n'
+              'Complete only the assigned Task context within this role.\n\n'
+              + (ROOT / 'prompts/ai_entrypoint.md').read_text()
+              + '\n\nTask context:\n' + context)
     history = None
     if history_context is not None:
         history = load(history_context) if isinstance(history_context, (str, Path)) else history_context
@@ -65,7 +76,7 @@ def call_agent(role, context, workspace, output, response_schema=None, history_c
     return value
 
 
-def check_stage(index, stage, workspace=ROOT):
+def check_stage(stage, workspace=ROOT):
     evidence = stage['evidence']
     if not evidence:
         raise ValueError('Every stage needs reviewable evidence')
@@ -77,18 +88,22 @@ def check_stage(index, stage, workspace=ROOT):
             value = validate(item['contract'], load(path))
             if item['contract'] == 'audit_verdict' and not value['passed']:
                 raise ValueError('Audit gate rejected: ' + str(path))
-            if (index == 6 and item['contract'] == 'audit_verdict'
+            if (stage['name'] == 'audit_report' and item['contract'] == 'audit_verdict'
                     and not value['full_signoff'] and not stage.get('allow_subset_report', False)):
                 raise ValueError('Subset audit cannot satisfy a full-signoff final gate')
-    if index in (2, 6) and not any(item.get('contract') == 'audit_verdict' for item in evidence):
+    if stage['name'] in ('gate1', 'audit_report') and not any(item.get('contract') == 'audit_verdict' for item in evidence):
         raise ValueError('Gate1/final stage must include an independent audit verdict')
 
 
 def run(config_path, state_path, approve_spec=False):
     config = load(config_path)
     workspace = ROOT / config.get('workspace', '.')
-    if [s['name'] for s in config['stages']] != list(STAGES):
-        raise ValueError('Exactly the seven ordered stages are required')
+    names = [s['name'] for s in config['stages']]
+    expected = list(STAGES)
+    if 'adaptation' not in names:
+        expected.remove('adaptation')
+    if names != expected:
+        raise ValueError('Required evidence stages must be ordered; adaptation is optional')
     state_path = Path(state_path)
     state_path.parent.mkdir(parents=True, exist_ok=True)
     with state_path.with_suffix('.lock').open('w') as lock:
@@ -101,7 +116,7 @@ def run(config_path, state_path, approve_spec=False):
         state['spec_approved'] |= approve_spec
         for index, stage in enumerate(config['stages']):
             if stage['name'] in state['completed']:
-                check_stage(index, stage, workspace)
+                check_stage(stage, workspace)
                 continue
             if index == 1 and config.get('require_spec_approval', False) and not state['spec_approved']:
                 state['status'] = 'awaiting_spec_approval'
@@ -117,7 +132,7 @@ def run(config_path, state_path, approve_spec=False):
                         subprocess.run(command, cwd=workspace,
                             env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'),
                             stdout=log, stderr=subprocess.STDOUT, check=True)
-                check_stage(index, stage, workspace)
+                check_stage(stage, workspace)
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
                 state.update(status='blocked', error=str(exc))
                 save(state_path, state)

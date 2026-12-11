@@ -104,7 +104,6 @@ def init_paper(config):
         ('gate1', [dict(path='gate1_audit.json', contract='audit_verdict')]),
         ('evaluate', [dict(path='evaluate_receipt.json')]),
         ('diagnose', [dict(path='diagnose_receipt.json')]),
-        ('adapt', [dict(path='adaptation.json')]),
         ('finalize', [dict(path='audit_verdict.json', contract='audit_verdict')]),
     ]
     for _, evidence in plan:
@@ -112,7 +111,8 @@ def init_paper(config):
             item['path'] = _portable(experiment / item['path'])
     stages = [dict(name=name, commands=[['python3', '-m', 'xs_paper_flow', 'paper-stage',
                 '--experiment', _portable(experiment / 'experiment.json'), action]], evidence=evidence)
-              for name, (action, evidence) in zip(orchestrator.STAGES, plan)]
+              for name, (action, evidence) in zip(
+                  (s for s in orchestrator.STAGES if s != 'adaptation'), plan)]
     stages[-1]['allow_subset_report'] = True
     save(experiment / 'flow_config.json', dict(workspace='.', require_spec_approval=False,
                                              stages=stages))
@@ -143,41 +143,20 @@ def start(request):
         return result
     config = load(result['experiment'])
     experiment = Path(result['experiment']).parent
-    nodes = ', '.join(runner.NODES)
-    task = f'''# AI 接手任务书：{config['title']}
+    task = f'''# 实验任务：{config['title']}
 
-用户输入：
-- 论文 / PDF / 链接 / 想法：{config['paper']}
-- 标题：{config['title']}
-- 实验 ID：{config['paper_id']}
-- 目标与约束：{config.get('goal') or '由 AI 根据论文制定可证伪目标'}
-- 子系统：{config['subsystem']}（auto 由 AI 阅读后填写）
+来源：{config['paper']}
+目标与约束：{config.get('goal') or '根据来源制定可证伪目标和实验预算'}
+实验配置：{_portable(experiment / 'experiment.json')}
 
-自主完成以下 5 步，通用手册见 prompts/ai_entrypoint.md：
-1. 阅读论文和作者实现，核对真实香山目标子系统；补齐 paper_spec.json 的来源、假设、
-   expected_signals、stress_points、guard_points、硬件状态成本，未知数值保持 null。
-2. 在获准的隔离实现工作树中实现、编译并测试，记录真实 build_info.json：git_sha、
-   binary、build_receipt、source_patch；回执须含成功的 unit_build 和 unit_tests。
-3. 解析环境变量或仓库 env.json，补齐 experiment.json 的 worktree、dataset、
-   baseline_ledger、build_info、config_script；声明 off 及 v1 等 variants 的真实 args、
-   declared_config_changes、observer_counters。可修改 subsystem、query、common_args、
-   nodes、max_jobs、use_xs_perf；保留 paper_id 和 experiment_dir，使流程路径稳定。
-4. 执行 flow_config.json 的七阶段 spec → freeze → gate1 → evaluate → diagnose → adapt → finalize。
-   从仓库根运行：xs-paper-flow flow --config {_portable(experiment / 'flow_config.json')} \\
-     --state {_portable(experiment / 'flow_state.json')}
-   只有 off 占位时禁止正式评测；先补候选。29/55 点为子集估计，不能全量签核。
-5. 复核原始证据和独立审计，执行 xs-paper-flow report-pack \\
-     --experiment-dir {config['experiment_dir']} --output-dir reports/{config['paper_id']}
-   产出可离线打开的战报，交付限制与待人工审阅项。
+按 prompts/ai_entrypoint.md 执行，补齐规格、构建与环境后逐阶段推进。先完成本地筛选并诊断；达到最终验收条件后启动目标仓库的正式 CI。CI 原始结果和 run 身份齐全后，再执行 finalize 并生成报告。CI 未完成时不要运行会自动进入 finalize 的 flow：
 
-执行纪律：
-- 12 节点合规池：{nodes}；严禁向 node033 / node035 调度任何仿真。
-- 遵循 runner 的准入、并发和正式 20M+20M、seed1、DiffTest、mem-dedup、TEA/DIP 契约。
-- agent_auto_accept=false 始终不变；子集 full_signoff=false；不自动接受优化结论。
-- Feature 数据库默认关闭；当前 use_history_db={str(config['use_history_db']).lower()}。
-  仅用户显式 use_history_db=true 或 --with-history-db 时参考可选历史上下文。
-  history_db 可在显式启用后指定；旧基线近零或过期证据不能直接剪枝。
-- 原始基线与证据只读，所有实现与测量在获准目录内进行；遵守用户当前执行限制。
+```bash
+xs-paper-flow paper-stage --experiment {_portable(experiment / 'experiment.json')} <stage>
+xs-paper-flow report-pack --experiment-dir {config['experiment_dir']} --output-dir reports/{config['paper_id']}
+```
+
+模板未完成；只有 off 时先补候选。命令所需字段与测量契约见 docs/usage.md。
 '''
     (experiment / 'ai_task.md').write_text(task)
     return dict(result, ai_task=str(experiment / 'ai_task.md'))

@@ -1,6 +1,7 @@
 """Unit tests for deep-exploration agent flow upgrades."""
 
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -12,6 +13,33 @@ from xs_paper_flow import diagnostics, evaluation, mvp, reporting, runner
 
 
 class DeepExploreFlowTests(unittest.TestCase):
+    def test_archived_mdp_evidence_preserves_contribution_and_control_composition(self):
+        path = Path(__file__).resolve().parents[1] / 'docs/examples/mdp.evidence.json'
+        evidence = json.loads(path.read_text())
+        pg = evidence['pg1024_55']
+        self.assertAlmostEqual(math.expm1(pg['positive_log'] + pg['negative_log']), pg['delta_ipc'])
+        pc = pg['tagged_pc_violations']
+        self.assertAlmostEqual(pc['repeated_after_first'] / pc['tagged_violations'], pc['repeated_fraction'])
+        small = evidence['pg128_55']
+        self.assertGreater(small['pg128_vs_native128'], 0)
+        self.assertLess(small['pg128_vs_native1024'], 0)
+        self.assertAlmostEqual((1 + small['native128_vs_native1024']) *
+                               (1 + small['pg128_vs_native128']) - 1,
+                               small['pg128_vs_native1024'])
+        for variant in evidence['pg_followup'].values():
+            for tier in variant.values():
+                self.assertAlmostEqual(math.expm1(tier['positive_log'] + tier['negative_log']),
+                                       tier['metrics']['delta_spec06'])
+        oracle = evidence['oracle55']
+        deltas = oracle['delta_ipc']
+        self.assertAlmostEqual((1 + oracle['wait_over_filter']) *
+                               (1 + deltas['ss_oracle_filter']) - 1, deltas['oracle_wait'])
+        self.assertAlmostEqual((1 + oracle['smb_over_wait']) *
+                               (1 + deltas['oracle_wait']) - 1, deltas['oracle_smb'])
+        self.assertFalse(oracle['full_signoff'])
+        self.assertTrue(evidence['pg_delivery']['evidence_checks_passed'])
+        self.assertFalse(evidence['pg_delivery']['passed'])
+
     def test_forbidden_nodes_node033_and_node035_rejected_before_ssh(self):
         self.assertNotIn('node033', runner.NODES)
         self.assertNotIn('node035', runner.NODES)

@@ -102,7 +102,6 @@ class RtlMigrationTests(unittest.TestCase):
         self.assertEqual(len(load(folder / 'flow_config.json')['stages']), 7)
         schemas.validate('rtl_plan', load(folder / 'rtl_plan.json'))
         schemas.validate('rtl_round', load(folder / 'rtl_rounds.json')[0])
-        self.assertIn('docs/examples/clean_first_plru.md', (folder / 'ai_task.md').read_text())
         self.assertTrue(paper_run.run_stage(folder / 'experiment.json', 'spec')['passed'])
         with self.assertRaisesRegex(ValueError, 'Pin GEM5'):
             paper_run.run_stage(folder / 'experiment.json', 'freeze')

@@ -1,0 +1,244 @@
+{
+  "scope": "aligned55_subset_estimate",
+  "segment_metrics": {
+    "原生 StoreSet 已获收益": {
+      "delta_spec06": 0.011070977848503638,
+      "delta_specint": 0.022265246369711944,
+      "delta_specfp": 0.003243024650800619
+    },
+    "滤除无 RAW 时的保守预测": {
+      "delta_spec06": -5.685967054414043e-05,
+      "delta_specint": -0.0005450642900558522,
+      "delta_specfp": 0.00028789892746017287
+    },
+    "精确实例调度增量": {
+      "delta_spec06": 0.0013783868156056478,
+      "delta_specint": 0.00320660867971978,
+      "delta_specfp": 8.988356713079959e-05
+    },
+    "调度型 MDP 剩余总空间": {
+      "delta_spec06": 0.0013214487704413802,
+      "delta_specint": 0.0026597965817805047,
+      "delta_specfp": 0.0003778083719736536
+    },
+    "SMB / Memory Renaming 增量": {
+      "delta_spec06": 0.005785558514793898,
+      "delta_specint": 0.0043537954524122124,
+      "delta_specfp": 0.006797443495414335
+    },
+    "SMB 相对原生总空间": {
+      "delta_spec06": 0.007114652604421012,
+      "delta_specint": 0.007025172244454758,
+      "delta_specfp": 0.007177819998448465
+    }
+  },
+  "roadmap15": "Go：继续源 PRF Memory Renaming的低成本定向原型与成本验证；后续以实际净收益和时序成本作为门槛。",
+  "roadmap16": "No-Go：以本次 SPEC06 整体空间，不支持继续扩大通用调度型 MDP的复杂度；保留收益集中的专项机会。",
+  "benchmark_classification": [
+    {
+      "benchmark": "GemsFDTD",
+      "filter_gain": 0.0,
+      "wait_gain": 0.0,
+      "smb_gain": -0.000276209633587543,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "astar",
+      "filter_gain": 0.0008966543617285883,
+      "wait_gain": 0.0010516592834655114,
+      "smb_gain": 0.006866720715537289,
+      "classification": "传值旁路候选"
+    },
+    {
+      "benchmark": "bwaves",
+      "filter_gain": 0.0,
+      "wait_gain": 0.0,
+      "smb_gain": 0.003349050487768679,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "bzip2",
+      "filter_gain": 0.00021461516162557537,
+      "wait_gain": 0.0013306702492295042,
+      "smb_gain": 0.018039564889149373,
+      "classification": "传值旁路候选"
+    },
+    {
+      "benchmark": "cactusADM",
+      "filter_gain": 0.0,
+      "wait_gain": -0.0002662020674080168,
+      "smb_gain": 0.01278140027329111,
+      "classification": "传值旁路候选"
+    },
+    {
+      "benchmark": "calculix",
+      "filter_gain": 0.0,
+      "wait_gain": 0.00025664425039528815,
+      "smb_gain": 0.0001538383528469911,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "dealII",
+      "filter_gain": -0.0004454306873431513,
+      "wait_gain": -0.00017918326529908768,
+      "smb_gain": 0.002557785153892711,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "gamess",
+      "filter_gain": -0.00023511652053109788,
+      "wait_gain": 0.0022382931690188013,
+      "smb_gain": 0.009104959386560862,
+      "classification": "传值旁路候选"
+    },
+    {
+      "benchmark": "gcc",
+      "filter_gain": -0.0005043122891368323,
+      "wait_gain": 0.004314414346324735,
+      "smb_gain": 0.006147335109929042,
+      "classification": "传值旁路候选"
+    },
+    {
+      "benchmark": "gobmk",
+      "filter_gain": -0.004546197437128363,
+      "wait_gain": 0.007031346738892719,
+      "smb_gain": 0.002649245825120161,
+      "classification": "精确依赖候选"
+    },
+    {
+      "benchmark": "gromacs",
+      "filter_gain": 0.0,
+      "wait_gain": 0.0,
+      "smb_gain": 0.0026038897731344157,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "h264ref",
+      "filter_gain": 0.0008536266035830131,
+      "wait_gain": 0.0009539754602627681,
+      "smb_gain": 0.006355782522350806,
+      "classification": "传值旁路候选"
+    },
+    {
+      "benchmark": "hmmer",
+      "filter_gain": -0.0003229987092188136,
+      "wait_gain": -7.891361643819206e-05,
+      "smb_gain": 0.0015023821069384269,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "lbm",
+      "filter_gain": 0.0,
+      "wait_gain": 0.0,
+      "smb_gain": 0.0,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "leslie3d",
+      "filter_gain": 0.0,
+      "wait_gain": 0.0,
+      "smb_gain": -0.0034458072353512614,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "libquantum",
+      "filter_gain": 0.0,
+      "wait_gain": 0.0,
+      "smb_gain": 0.0007762969089337712,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "mcf",
+      "filter_gain": 0.0005659563922504329,
+      "wait_gain": 0.00953897413237903,
+      "smb_gain": 0.0019347874201980364,
+      "classification": "精确依赖候选"
+    },
+    {
+      "benchmark": "milc",
+      "filter_gain": 0.0,
+      "wait_gain": -0.005811431070643969,
+      "smb_gain": 0.0,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "namd",
+      "filter_gain": 0.00011175129921681126,
+      "wait_gain": -0.0002627798991285957,
+      "smb_gain": 0.0003881659628977019,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "omnetpp",
+      "filter_gain": 0.00046347983795258507,
+      "wait_gain": 0.00329660339433846,
+      "smb_gain": 0.004687892031702612,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "perlbench",
+      "filter_gain": 0.0016921604433661752,
+      "wait_gain": 0.002378915991580799,
+      "smb_gain": 0.010379198963029745,
+      "classification": "传值旁路候选"
+    },
+    {
+      "benchmark": "povray",
+      "filter_gain": 0.0007098077186815654,
+      "wait_gain": 0.0015987882533095021,
+      "smb_gain": 0.02749119546014067,
+      "classification": "传值旁路候选"
+    },
+    {
+      "benchmark": "sjeng",
+      "filter_gain": -0.004817171935596165,
+      "wait_gain": 0.006101479021451306,
+      "smb_gain": -0.0019374097744855323,
+      "classification": "精确依赖候选"
+    },
+    {
+      "benchmark": "soplex",
+      "filter_gain": 0.003914979128025076,
+      "wait_gain": -0.0019051781225530862,
+      "smb_gain": 0.0053018239446045445,
+      "classification": "传值旁路候选"
+    },
+    {
+      "benchmark": "sphinx3",
+      "filter_gain": -0.00010886142597044124,
+      "wait_gain": 0.0029338625558039677,
+      "smb_gain": -0.0012546404619214746,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "tonto",
+      "filter_gain": 0.0,
+      "wait_gain": 0.001313525229086565,
+      "smb_gain": 0.05242162894372293,
+      "classification": "传值旁路候选"
+    },
+    {
+      "benchmark": "wrf",
+      "filter_gain": 0.0009549379533522195,
+      "wait_gain": 0.002200866210244845,
+      "smb_gain": 0.006500511885669136,
+      "classification": "传值旁路候选"
+    },
+    {
+      "benchmark": "xalancbmk",
+      "filter_gain": -0.001013182307252447,
+      "wait_gain": 0.002609790776555432,
+      "smb_gain": -0.00496099933014893,
+      "classification": "空间小/混合响应"
+    },
+    {
+      "benchmark": "zeusmp",
+      "filter_gain": 0.0,
+      "wait_gain": -0.0005588552620701126,
+      "smb_gain": -0.0006365757714401621,
+      "classification": "空间小/混合响应"
+    }
+  ],
+  "causal_limit": "Stage differences are controlled model effects, not exclusive additive cycle budgets.",
+  "agent_auto_accept": false
+}

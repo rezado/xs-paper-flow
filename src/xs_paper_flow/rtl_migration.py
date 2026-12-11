@@ -56,24 +56,21 @@ def init(config):
             '--experiment', str(folder / 'experiment.json'), action]], evidence=[evidence]))
     stages[-1]['allow_subset_report'] = True
     save(folder / 'flow_config.json', dict(workspace='.', require_spec_approval=False, stages=stages))
-    (folder / 'ai_task.md').write_text(f'''# RTL 迁移接手任务：{config['title']}
+    (folder / 'ai_task.md').write_text(f'''# RTL 实验任务：{config['title']}
 
 来源：{config.get('paper', '')}
-目标：{config.get('goal', '')}
+目标与约束：{config.get('goal') or '根据来源制定收益、回退与成本预算'}
+实验配置：{config['experiment_dir']}/experiment.json
 
-按 prompts/rtl_implementer.md 与 docs/rtl_migration.md 执行，参照
-docs/examples/clean_first_plru.md。本目录的 JSON 是待填写模板，未测值保持 null。
-1. 填 rtl_plan.json；先执行 paper-stage spec、freeze，通过 Contract & Cost Pre-Audit 再编辑 RTL。
-2. 先找 0-bit RTL 原生实现，参数默认关闭；填写 rtl_rounds.json 当前轮的真实制品与 Tier 0/1。
-3. 执行 gate1；对齐官方基线到 0 cycle 和 native counter digest 一致后，固定快筛集做 Tier 2。
-4. 执行 evaluate、diagnose、adapt。未达标必须形成有反证条件的新假设和最小正交消融；
-   追加轮次，保留旧轮与原始证据。每轮使用新的 flow --state 路径，防止复用上一轮阶段回执。
-5. ready_for_ci 仅是建议；在用户授权的执行环境取得 Tier 3 原件后填写 tier3，再执行 finalize。
-   只有正式达标或有证据的有界止损才能关闭；预算耗尽不代表机制被证伪。
+按 prompts/ai_entrypoint.md 和 docs/rtl_migration.md 执行。
+填 rtl_plan.json，通过 spec/freeze 后实施；逐轮证据写入 rtl_rounds.json。
 
-命令：xs-paper-flow paper-stage --experiment {folder / 'experiment.json'} <stage>
-这些阶段仅消费本地证据，不运行构建、仿真或 CI。实际执行须服从当前用户授权与节点限制；
-禁止 node033/node035，临时文件用 ~/.tmp。agent_auto_accept=false；0-bit 不等于物理 PPA 零代价。
+```bash
+xs-paper-flow paper-stage --experiment {config['experiment_dir']}/experiment.json <stage>
+```
+
+阶段命令只消费证据；实际执行遵循当前授权。新增轮次使用新的 flow state。
+`adapt` 返回 `ready_for_ci` 后启动目标仓库的正式 CI；收齐 CI run 身份和原始产物、填入 Tier 3 并完成独立审查后，才执行 `finalize`。CI 未完成时保留“待 CI”状态，不用本地结果替代。
 ''')
     return dict(experiment=str(folder / 'experiment.json'), flow_config=str(folder / 'flow_config.json'),
                 ai_task=str(folder / 'ai_task.md'), agent_auto_accept=False)

@@ -1,0 +1,3505 @@
+{
+  "groups": 5776,
+  "overlimit_samples": [
+    {
+      "path": "/nfs/home/wujiabin/.tmp/xs-paper-flow/pg-mdp-v2-perf/runtime/runs/paperflow-valid_override-1ed1e9434cde6ec2/admissions.jsonl",
+      "slots": 26,
+      "samples": [
+        {
+          "cpu_busy": 0.13045978513736045,
+          "available_gib": 714.5433311462402,
+          "gem5_pids": [
+            1372376,
+            1451474,
+            1451546,
+            1451550,
+            1451610,
+            1451724,
+            1494431,
+            1500790,
+            1503679,
+            1506348,
+            1524663,
+            1533977,
+            1534041,
+            1543802,
+            1543941
+          ],
+          "own_gem5_pids": [
+            1372376,
+            1451474,
+            1451546,
+            1451550,
+            1451610,
+            1451724,
+            1494431,
+            1500790,
+            1503679,
+            1506348,
+            1524663,
+            1533977,
+            1534041,
+            1543802,
+            1543941
+          ],
+          "task_pids": [
+            1372376,
+            1451474,
+            1451546,
+            1451550,
+            1451610,
+            1451724,
+            1494431,
+            1500790,
+            1503679,
+            1506348,
+            1524663,
+            1533977,
+            1534041,
+            1543802,
+            1543941
+          ],
+          "task_worker_pids": [
+            1372303,
+            1451401,
+            1451483,
+            1451547,
+            1451607,
+            1451684,
+            1494415,
+            1500787,
+            1503676,
+            1506342,
+            1524643,
+            1533333,
+            1534038,
+            1543795,
+            1543931
+          ],
+          "node": "node030",
+          "sampled_at": 1796748615.7633963,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.07561274190607659,
+          "available_gib": 856.4061088562012,
+          "gem5_pids": [
+            2839790,
+            2843631,
+            2849577
+          ],
+          "own_gem5_pids": [
+            2839790,
+            2843631,
+            2849577
+          ],
+          "task_pids": [
+            2839790,
+            2843631,
+            2849577
+          ],
+          "task_worker_pids": [
+            2839733,
+            2843573,
+            2849565
+          ],
+          "node": "node031",
+          "sampled_at": 1796748615.6860406,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.0622776731533794,
+          "available_gib": 889.7472534179688,
+          "gem5_pids": [
+            1732158,
+            1742486
+          ],
+          "own_gem5_pids": [
+            1732158,
+            1742486
+          ],
+          "task_pids": [
+            1732158,
+            1742486
+          ],
+          "task_worker_pids": [
+            1732060,
+            1742464
+          ],
+          "node": "node032",
+          "sampled_at": 1796748615.8483713,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.3818798070655717,
+          "available_gib": 608.5260047912598,
+          "gem5_pids": [
+            3705530,
+            3709222
+          ],
+          "own_gem5_pids": [
+            3705530,
+            3709222
+          ],
+          "task_pids": [
+            3705530,
+            3709222
+          ],
+          "task_worker_pids": [
+            3705361,
+            3709168
+          ],
+          "node": "node039",
+          "sampled_at": 1796748615.765883,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.21847644852021675,
+          "available_gib": 768.7949676513672,
+          "gem5_pids": [
+            356850
+          ],
+          "own_gem5_pids": [
+            356850
+          ],
+          "task_pids": [
+            356850
+          ],
+          "task_worker_pids": [
+            356724
+          ],
+          "node": "node040",
+          "sampled_at": 1796748615.668045,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.34062981032638473,
+          "available_gib": 642.5038986206055,
+          "gem5_pids": [
+            638337,
+            639995
+          ],
+          "own_gem5_pids": [
+            638337,
+            639995
+          ],
+          "task_pids": [
+            638337,
+            639995
+          ],
+          "task_worker_pids": [
+            638282,
+            639942
+          ],
+          "node": "node041",
+          "sampled_at": 1796748615.7373753,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.3458211754897874,
+          "available_gib": 747.4671020507812,
+          "gem5_pids": [
+            1489810
+          ],
+          "own_gem5_pids": [
+            1489810
+          ],
+          "task_pids": [
+            1489810
+          ],
+          "task_worker_pids": [
+            1489754
+          ],
+          "node": "node042",
+          "sampled_at": 1796748615.6541789,
+          "admitted": true
+        }
+      ]
+    },
+    {
+      "path": "/nfs/home/wujiabin/.tmp/xs-paper-flow/pg-mdp-v2-perf/runtime/runs/paperflow-valid_override-1ed1e9434cde6ec2/admissions.jsonl",
+      "slots": 25,
+      "samples": [
+        {
+          "cpu_busy": 0.1318218665829869,
+          "available_gib": 715.2554626464844,
+          "gem5_pids": [
+            1372376,
+            1451474,
+            1451546,
+            1451550,
+            1451610,
+            1494431,
+            1500790,
+            1503679,
+            1506348,
+            1524663,
+            1533977,
+            1534041,
+            1543802,
+            1543941
+          ],
+          "own_gem5_pids": [
+            1372376,
+            1451474,
+            1451546,
+            1451550,
+            1451610,
+            1494431,
+            1500790,
+            1503679,
+            1506348,
+            1524663,
+            1533977,
+            1534041,
+            1543802,
+            1543941
+          ],
+          "task_pids": [
+            1372376,
+            1451474,
+            1451546,
+            1451550,
+            1451610,
+            1494431,
+            1500790,
+            1503679,
+            1506348,
+            1524663,
+            1533977,
+            1534041,
+            1543802,
+            1543941
+          ],
+          "task_worker_pids": [
+            1372303,
+            1451401,
+            1451483,
+            1451547,
+            1451607,
+            1494415,
+            1500787,
+            1503676,
+            1506342,
+            1524643,
+            1533333,
+            1534038,
+            1543795,
+            1543931
+          ],
+          "node": "node030",
+          "sampled_at": 1796748621.4324412,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.07675883976462006,
+          "available_gib": 856.0550308227539,
+          "gem5_pids": [
+            2839790,
+            2843631,
+            2849577
+          ],
+          "own_gem5_pids": [
+            2839790,
+            2843631,
+            2849577
+          ],
+          "task_pids": [
+            2839790,
+            2843631,
+            2849577
+          ],
+          "task_worker_pids": [
+            2839733,
+            2843573,
+            2849565
+          ],
+          "node": "node031",
+          "sampled_at": 1796748621.3308303,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.06040145507838057,
+          "available_gib": 889.1563453674316,
+          "gem5_pids": [
+            1732158,
+            1742486
+          ],
+          "own_gem5_pids": [
+            1732158,
+            1742486
+          ],
+          "task_pids": [
+            1732158,
+            1742486
+          ],
+          "task_worker_pids": [
+            1732060,
+            1742464
+          ],
+          "node": "node032",
+          "sampled_at": 1796748621.5606427,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.38466550259310417,
+          "available_gib": 607.9599647521973,
+          "gem5_pids": [
+            3705530,
+            3709222
+          ],
+          "own_gem5_pids": [
+            3705530,
+            3709222
+          ],
+          "task_pids": [
+            3705530,
+            3709222
+          ],
+          "task_worker_pids": [
+            3705361,
+            3709168
+          ],
+          "node": "node039",
+          "sampled_at": 1796748621.464715,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.20506005888637013,
+          "available_gib": 769.4252281188965,
+          "gem5_pids": [
+            356850
+          ],
+          "own_gem5_pids": [
+            356850
+          ],
+          "task_pids": [
+            356850
+          ],
+          "task_worker_pids": [
+            356724
+          ],
+          "node": "node040",
+          "sampled_at": 1796748621.2888749,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.341851368970013,
+          "available_gib": 642.0572090148926,
+          "gem5_pids": [
+            638337,
+            639995
+          ],
+          "own_gem5_pids": [
+            638337,
+            639995
+          ],
+          "task_pids": [
+            638337,
+            639995
+          ],
+          "task_worker_pids": [
+            638282,
+            639942
+          ],
+          "node": "node041",
+          "sampled_at": 1796748621.3444967,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.33786458333333336,
+          "available_gib": 747.0581207275391,
+          "gem5_pids": [
+            1489810
+          ],
+          "own_gem5_pids": [
+            1489810
+          ],
+          "task_pids": [
+            1489810
+          ],
+          "task_worker_pids": [
+            1489754
+          ],
+          "node": "node042",
+          "sampled_at": 1796748621.3603935,
+          "admitted": true
+        }
+      ]
+    },
+    {
+      "path": "/nfs/home/wujiabin/.tmp/xs-paper-flow/pg-mdp-v2-perf/runtime/runs/paperflow-valid_override-1ed1e9434cde6ec2/admissions.jsonl",
+      "slots": 25,
+      "samples": [
+        {
+          "cpu_busy": 0.1309766421069133,
+          "available_gib": 715.2981910705566,
+          "gem5_pids": [
+            1372376,
+            1451474,
+            1451546,
+            1451550,
+            1451610,
+            1494431,
+            1500790,
+            1503679,
+            1506348,
+            1524663,
+            1533977,
+            1534041,
+            1543802,
+            1543941
+          ],
+          "own_gem5_pids": [
+            1372376,
+            1451474,
+            1451546,
+            1451550,
+            1451610,
+            1494431,
+            1500790,
+            1503679,
+            1506348,
+            1524663,
+            1533977,
+            1534041,
+            1543802,
+            1543941
+          ],
+          "task_pids": [
+            1372376,
+            1451474,
+            1451546,
+            1451550,
+            1451610,
+            1494431,
+            1500790,
+            1503679,
+            1506348,
+            1524663,
+            1533977,
+            1534041,
+            1543802,
+            1543941
+          ],
+          "task_worker_pids": [
+            1372303,
+            1451401,
+            1451483,
+            1451547,
+            1451607,
+            1494415,
+            1500787,
+            1503676,
+            1506342,
+            1524643,
+            1533333,
+            1534038,
+            1543795,
+            1543931
+          ],
+          "node": "node030",
+          "sampled_at": 1796748628.2878637,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.06873925949070459,
+          "available_gib": 861.3395233154297,
+          "gem5_pids": [
+            2839790,
+            2843631,
+            2849577
+          ],
+          "own_gem5_pids": [
+            2839790,
+            2843631,
+            2849577
+          ],
+          "task_pids": [
+            2839790,
+            2843631,
+            2849577
+          ],
+          "task_worker_pids": [
+            2839733,
+            2843573,
+            2849565
+          ],
+          "node": "node031",
+          "sampled_at": 1796748628.4514809,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.05455306239866098,
+          "available_gib": 888.3015594482422,
+          "gem5_pids": [
+            1732158,
+            1742486
+          ],
+          "own_gem5_pids": [
+            1732158,
+            1742486
+          ],
+          "task_pids": [
+            1732158,
+            1742486
+          ],
+          "task_worker_pids": [
+            1732060,
+            1742464
+          ],
+          "node": "node032",
+          "sampled_at": 1796748628.421207,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.40513168541672107,
+          "available_gib": 607.5105514526367,
+          "gem5_pids": [
+            3705530,
+            3709222
+          ],
+          "own_gem5_pids": [
+            3705530,
+            3709222
+          ],
+          "task_pids": [
+            3705530,
+            3709222
+          ],
+          "task_worker_pids": [
+            3705361,
+            3709168
+          ],
+          "node": "node039",
+          "sampled_at": 1796748628.3165321,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.2117913596000104,
+          "available_gib": 766.4138984680176,
+          "gem5_pids": [
+            356850
+          ],
+          "own_gem5_pids": [
+            356850
+          ],
+          "task_pids": [
+            356850
+          ],
+          "task_worker_pids": [
+            356724
+          ],
+          "node": "node040",
+          "sampled_at": 1796748628.1399226,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.40997700428556494,
+          "available_gib": 641.9045181274414,
+          "gem5_pids": [
+            638337,
+            639995
+          ],
+          "own_gem5_pids": [
+            638337,
+            639995
+          ],
+          "task_pids": [
+            638337,
+            639995
+          ],
+          "task_worker_pids": [
+            638282,
+            639942
+          ],
+          "node": "node041",
+          "sampled_at": 1796748628.1941228,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.33741372574553974,
+          "available_gib": 746.0909538269043,
+          "gem5_pids": [
+            1489810
+          ],
+          "own_gem5_pids": [
+            1489810
+          ],
+          "task_pids": [
+            1489810
+          ],
+          "task_worker_pids": [
+            1489754
+          ],
+          "node": "node042",
+          "sampled_at": 1796748628.1638458,
+          "admitted": true
+        }
+      ]
+    },
+    {
+      "path": "/nfs/home/wujiabin/.tmp/xs-paper-flow/pg-mdp-v2-perf/runtime/runs/paperflow-valid_override-1ed1e9434cde6ec2/admissions.jsonl",
+      "slots": 25,
+      "samples": [
+        {
+          "cpu_busy": 0.14035547632779322,
+          "available_gib": 714.8561210632324,
+          "gem5_pids": [
+            1372376,
+            1451474,
+            1451546,
+            1451550,
+            1451610,
+            1494431,
+            1500790,
+            1503679,
+            1506348,
+            1524663,
+            1533977,
+            1534041,
+            1543802,
+            1543941
+          ],
+          "own_gem5_pids": [
+            1372376,
+            1451474,
+            1451546,
+            1451550,
+            1451610,
+            1494431,
+            1500790,
+            1503679,
+            1506348,
+            1524663,
+            1533977,
+            1534041,
+            1543802,
+            1543941
+          ],
+          "task_pids": [
+            1372376,
+            1451474,
+            1451546,
+            1451550,
+            1451610,
+            1494431,
+            1500790,
+            1503679,
+            1506348,
+            1524663,
+            1533977,
+            1534041,
+            1543802,
+            1543941
+          ],
+          "task_worker_pids": [
+            1372303,
+            1451401,
+            1451483,
+            1451547,
+            1451607,
+            1494415,
+            1500787,
+            1503676,
+            1506342,
+            1524643,
+            1533333,
+            1534038,
+            1543795,
+            1543931
+          ],
+          "node": "node030",
+          "sampled_at": 1796748634.1672785,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.07186190017444738,
+          "available_gib": 861.1572914123535,
+          "gem5_pids": [
+            2839790,
+            2843631,
+            2849577
+          ],
+          "own_gem5_pids": [
+            2839790,
+            2843631,
+            2849577
+          ],
+          "task_pids": [
+            2839790,
+            2843631,
+            2849577
+          ],
+          "task_worker_pids": [
+            2839733,
+            2843573,
+            2849565
+          ],
+          "node": "node031",
+          "sampled_at": 1796748633.8746405,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.06092486456779467,
+          "available_gib": 887.4437866210938,
+          "gem5_pids": [
+            1732158,
+            1742486
+          ],
+          "own_gem5_pids": [
+            1732158,
+            1742486
+          ],
+          "task_pids": [
+            1732158,
+            1742486
+          ],
+          "task_worker_pids": [
+            1732060,
+            1742464
+          ],
+          "node": "node032",
+          "sampled_at": 1796748634.1107256,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.40684341125767276,
+          "available_gib": 607.143928527832,
+          "gem5_pids": [
+            3705530,
+            3709222
+          ],
+          "own_gem5_pids": [
+            3705530,
+            3709222
+          ],
+          "task_pids": [
+            3705530,
+            3709222
+          ],
+          "task_worker_pids": [
+            3705361,
+            3709168
+          ],
+          "node": "node039",
+          "sampled_at": 1796748634.0624468,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.2006148715543744,
+          "available_gib": 763.8203620910645,
+          "gem5_pids": [
+            356850
+          ],
+          "own_gem5_pids": [
+            356850
+          ],
+          "task_pids": [
+            356850
+          ],
+          "task_worker_pids": [
+            356724
+          ],
+          "node": "node040",
+          "sampled_at": 1796748634.1304018,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.333194350341377,
+          "available_gib": 641.3498878479004,
+          "gem5_pids": [
+            638337,
+            639995
+          ],
+          "own_gem5_pids": [
+            638337,
+            639995
+          ],
+          "task_pids": [
+            638337,
+            639995
+          ],
+          "task_worker_pids": [
+            638282,
+            639942
+          ],
+          "node": "node041",
+          "sampled_at": 1796748633.920511,
+          "admitted": true
+        },
+        {
+          "cpu_busy": 0.33752538665833465,
+          "available_gib": 745.3436431884766,
+          "gem5_pids": [
+            1489810
+          ],
+          "own_gem5_pids": [
+            1489810
+          ],
+          "task_pids": [
+            1489810
+          ],
+          "task_worker_pids": [
+            1489754
+          ],
+          "node": "node042",
+          "sampled_at": 1796748633.9127865,
+          "admitted": true
+        }
+      ]
+    }
+  ],
+  "reconstructed_peak_simulations": 26,
+  "peaks": [
+    {
+      "time": 1796720707.9420135,
+      "active": 1,
+      "rows": [
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720711.8932402,
+      "active": 2,
+      "rows": [
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720715.838386,
+      "active": 3,
+      "rows": [
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720719.917384,
+      "active": 4,
+      "rows": [
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720727.9497244,
+      "active": 5,
+      "rows": [
+        {
+          "variant": "heal22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720727.9497244,
+          "end": 1796721166.1299553,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720731.8219395,
+      "active": 6,
+      "rows": [
+        {
+          "variant": "heal22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720727.9497244,
+          "end": 1796721166.1299553,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720737.1630971,
+      "active": 7,
+      "rows": [
+        {
+          "variant": "heal22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720727.9497244,
+          "end": 1796721166.1299553,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720737.1630971,
+          "end": 1796722025.7959192,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720741.519514,
+      "active": 8,
+      "rows": [
+        {
+          "variant": "heal22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720727.9497244,
+          "end": 1796721166.1299553,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720737.1630971,
+          "end": 1796722025.7959192,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720741.519514,
+          "end": 1796721423.6932049,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720748.2918737,
+      "active": 9,
+      "rows": [
+        {
+          "variant": "heal64",
+          "id": "h264ref_sss/185055",
+          "start": 1796720748.2918737,
+          "end": 1796721193.2969656,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720727.9497244,
+          "end": 1796721166.1299553,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720737.1630971,
+          "end": 1796722025.7959192,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720741.519514,
+          "end": 1796721423.6932049,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720753.2463312,
+      "active": 10,
+      "rows": [
+        {
+          "variant": "heal64",
+          "id": "h264ref_sss/185055",
+          "start": 1796720748.2918737,
+          "end": 1796721193.2969656,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "omnetpp/18492",
+          "start": 1796720753.2463312,
+          "end": 1796722076.3951216,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720727.9497244,
+          "end": 1796721166.1299553,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720737.1630971,
+          "end": 1796722025.7959192,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720741.519514,
+          "end": 1796721423.6932049,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720757.092554,
+      "active": 11,
+      "rows": [
+        {
+          "variant": "heal64",
+          "id": "h264ref_sss/185055",
+          "start": 1796720748.2918737,
+          "end": 1796721193.2969656,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "omnetpp/18492",
+          "start": 1796720753.2463312,
+          "end": 1796722076.3951216,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720757.092554,
+          "end": 1796722165.3141925,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720727.9497244,
+          "end": 1796721166.1299553,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720737.1630971,
+          "end": 1796722025.7959192,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720741.519514,
+          "end": 1796721423.6932049,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720761.5347679,
+      "active": 12,
+      "rows": [
+        {
+          "variant": "heal64",
+          "id": "h264ref_sss/185055",
+          "start": 1796720748.2918737,
+          "end": 1796721193.2969656,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720761.5347679,
+          "end": 1796721314.9853833,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "omnetpp/18492",
+          "start": 1796720753.2463312,
+          "end": 1796722076.3951216,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720757.092554,
+          "end": 1796722165.3141925,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720727.9497244,
+          "end": 1796721166.1299553,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720737.1630971,
+          "end": 1796722025.7959192,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720741.519514,
+          "end": 1796721423.6932049,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720768.796455,
+      "active": 13,
+      "rows": [
+        {
+          "variant": "heal64",
+          "id": "h264ref_sss/185055",
+          "start": 1796720748.2918737,
+          "end": 1796721193.2969656,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720761.5347679,
+          "end": 1796721314.9853833,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "omnetpp/18492",
+          "start": 1796720753.2463312,
+          "end": 1796722076.3951216,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720757.092554,
+          "end": 1796722165.3141925,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720727.9497244,
+          "end": 1796721166.1299553,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720737.1630971,
+          "end": 1796722025.7959192,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720741.519514,
+          "end": 1796721423.6932049,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        },
+        {
+          "variant": "heal128",
+          "id": "h264ref_sss/185055",
+          "start": 1796720768.796455,
+          "end": 1796721332.1885927,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720772.6046126,
+      "active": 14,
+      "rows": [
+        {
+          "variant": "heal64",
+          "id": "h264ref_sss/185055",
+          "start": 1796720748.2918737,
+          "end": 1796721193.2969656,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720761.5347679,
+          "end": 1796721314.9853833,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "omnetpp/18492",
+          "start": 1796720753.2463312,
+          "end": 1796722076.3951216,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720757.092554,
+          "end": 1796722165.3141925,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720727.9497244,
+          "end": 1796721166.1299553,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720737.1630971,
+          "end": 1796722025.7959192,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720741.519514,
+          "end": 1796721423.6932049,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        },
+        {
+          "variant": "heal128",
+          "id": "h264ref_sss/185055",
+          "start": 1796720768.796455,
+          "end": 1796721332.1885927,
+          "node": "node040"
+        },
+        {
+          "variant": "heal128",
+          "id": "omnetpp/18492",
+          "start": 1796720772.6046126,
+          "end": 1796722046.3542056,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720776.1671271,
+      "active": 15,
+      "rows": [
+        {
+          "variant": "heal64",
+          "id": "h264ref_sss/185055",
+          "start": 1796720748.2918737,
+          "end": 1796721193.2969656,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720761.5347679,
+          "end": 1796721314.9853833,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "omnetpp/18492",
+          "start": 1796720753.2463312,
+          "end": 1796722076.3951216,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720757.092554,
+          "end": 1796722165.3141925,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720727.9497244,
+          "end": 1796721166.1299553,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720737.1630971,
+          "end": 1796722025.7959192,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720741.519514,
+          "end": 1796721423.6932049,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        },
+        {
+          "variant": "heal128",
+          "id": "h264ref_sss/185055",
+          "start": 1796720768.796455,
+          "end": 1796721332.1885927,
+          "node": "node040"
+        },
+        {
+          "variant": "heal128",
+          "id": "omnetpp/18492",
+          "start": 1796720772.6046126,
+          "end": 1796722046.3542056,
+          "node": "node040"
+        },
+        {
+          "variant": "heal128",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720776.1671271,
+          "end": 1796722020.2803597,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796720897.4448564,
+      "active": 16,
+      "rows": [
+        {
+          "variant": "heal64",
+          "id": "h264ref_sss/185055",
+          "start": 1796720748.2918737,
+          "end": 1796721193.2969656,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720761.5347679,
+          "end": 1796721314.9853833,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "omnetpp/18492",
+          "start": 1796720753.2463312,
+          "end": 1796722076.3951216,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720757.092554,
+          "end": 1796722165.3141925,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/6753",
+          "start": 1796720897.4448564,
+          "end": 1796723268.8000457,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720727.9497244,
+          "end": 1796721166.1299553,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720737.1630971,
+          "end": 1796722025.7959192,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720741.519514,
+          "end": 1796721423.6932049,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "h264ref_sss/185055",
+          "start": 1796720707.9420135,
+          "end": 1796721128.1113665,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "omnetpp/18492",
+          "start": 1796720711.8932402,
+          "end": 1796722124.6745448,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720715.838386,
+          "end": 1796722022.4692338,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static22",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796720719.917384,
+          "end": 1796721489.309502,
+          "node": "node040"
+        },
+        {
+          "variant": "heal128",
+          "id": "h264ref_sss/185055",
+          "start": 1796720768.796455,
+          "end": 1796721332.1885927,
+          "node": "node040"
+        },
+        {
+          "variant": "heal128",
+          "id": "omnetpp/18492",
+          "start": 1796720772.6046126,
+          "end": 1796722046.3542056,
+          "node": "node040"
+        },
+        {
+          "variant": "heal128",
+          "id": "soplex_pds-50/9466",
+          "start": 1796720776.1671271,
+          "end": 1796722020.2803597,
+          "node": "node040"
+        }
+      ]
+    },
+    {
+      "time": 1796722246.4164374,
+      "active": 17,
+      "rows": [
+        {
+          "variant": "off",
+          "id": "tonto/10669",
+          "start": 1796722243.9733758,
+          "end": 1796722847.2955272,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_typeck/730",
+          "start": 1796722242.0623481,
+          "end": 1796722918.8048353,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_program/16402",
+          "start": 1796722241.6903017,
+          "end": 1796722928.593293,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_166/800",
+          "start": 1796722242.9875462,
+          "end": 1796722972.1181383,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_combined/5764",
+          "start": 1796722239.996936,
+          "end": 1796723148.2735312,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_200/5108",
+          "start": 1796722245.3783402,
+          "end": 1796723176.3834784,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "xalancbmk/4478",
+          "start": 1796722244.9359524,
+          "end": 1796723241.178027,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/16629",
+          "start": 1796722246.4164374,
+          "end": 1796723250.0652263,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/6753",
+          "start": 1796720897.4448564,
+          "end": 1796723268.8000457,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_ref/5312",
+          "start": 1796722244.6521707,
+          "end": 1796723317.5070941,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/3760",
+          "start": 1796722243.6982794,
+          "end": 1796723352.0830846,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/7893",
+          "start": 1796722242.5836968,
+          "end": 1796723387.2105906,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/12322",
+          "start": 1796722240.7341537,
+          "end": 1796723441.8951826,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/9466",
+          "start": 1796722240.3166213,
+          "end": 1796723462.9925582,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "omnetpp/18492",
+          "start": 1796722241.2246146,
+          "end": 1796723525.0329072,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/12886",
+          "start": 1796722239.6306887,
+          "end": 1796723942.3022256,
+          "node": "node039"
+        }
+      ]
+    },
+    {
+      "time": 1796722246.842244,
+      "active": 18,
+      "rows": [
+        {
+          "variant": "off",
+          "id": "tonto/10669",
+          "start": 1796722243.9733758,
+          "end": 1796722847.2955272,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_typeck/730",
+          "start": 1796722242.0623481,
+          "end": 1796722918.8048353,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_program/16402",
+          "start": 1796722241.6903017,
+          "end": 1796722928.593293,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "milc/30106",
+          "start": 1796722246.842244,
+          "end": 1796722942.4358666,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_166/800",
+          "start": 1796722242.9875462,
+          "end": 1796722972.1181383,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_combined/5764",
+          "start": 1796722239.996936,
+          "end": 1796723148.2735312,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_200/5108",
+          "start": 1796722245.3783402,
+          "end": 1796723176.3834784,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "xalancbmk/4478",
+          "start": 1796722244.9359524,
+          "end": 1796723241.178027,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/16629",
+          "start": 1796722246.4164374,
+          "end": 1796723250.0652263,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/6753",
+          "start": 1796720897.4448564,
+          "end": 1796723268.8000457,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_ref/5312",
+          "start": 1796722244.6521707,
+          "end": 1796723317.5070941,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/3760",
+          "start": 1796722243.6982794,
+          "end": 1796723352.0830846,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/7893",
+          "start": 1796722242.5836968,
+          "end": 1796723387.2105906,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/12322",
+          "start": 1796722240.7341537,
+          "end": 1796723441.8951826,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/9466",
+          "start": 1796722240.3166213,
+          "end": 1796723462.9925582,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "omnetpp/18492",
+          "start": 1796722241.2246146,
+          "end": 1796723525.0329072,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/12886",
+          "start": 1796722239.6306887,
+          "end": 1796723942.3022256,
+          "node": "node039"
+        }
+      ]
+    },
+    {
+      "time": 1796722247.338955,
+      "active": 19,
+      "rows": [
+        {
+          "variant": "off",
+          "id": "tonto/10669",
+          "start": 1796722243.9733758,
+          "end": 1796722847.2955272,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_typeck/730",
+          "start": 1796722242.0623481,
+          "end": 1796722918.8048353,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_program/16402",
+          "start": 1796722241.6903017,
+          "end": 1796722928.593293,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "milc/30106",
+          "start": 1796722246.842244,
+          "end": 1796722942.4358666,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_166/800",
+          "start": 1796722242.9875462,
+          "end": 1796722972.1181383,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_s04/7954",
+          "start": 1796722247.338955,
+          "end": 1796723000.29556,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_combined/5764",
+          "start": 1796722239.996936,
+          "end": 1796723148.2735312,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_200/5108",
+          "start": 1796722245.3783402,
+          "end": 1796723176.3834784,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "xalancbmk/4478",
+          "start": 1796722244.9359524,
+          "end": 1796723241.178027,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/16629",
+          "start": 1796722246.4164374,
+          "end": 1796723250.0652263,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/6753",
+          "start": 1796720897.4448564,
+          "end": 1796723268.8000457,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_ref/5312",
+          "start": 1796722244.6521707,
+          "end": 1796723317.5070941,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/3760",
+          "start": 1796722243.6982794,
+          "end": 1796723352.0830846,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/7893",
+          "start": 1796722242.5836968,
+          "end": 1796723387.2105906,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/12322",
+          "start": 1796722240.7341537,
+          "end": 1796723441.8951826,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/9466",
+          "start": 1796722240.3166213,
+          "end": 1796723462.9925582,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "omnetpp/18492",
+          "start": 1796722241.2246146,
+          "end": 1796723525.0329072,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/12886",
+          "start": 1796722239.6306887,
+          "end": 1796723942.3022256,
+          "node": "node039"
+        }
+      ]
+    },
+    {
+      "time": 1796722247.3785036,
+      "active": 20,
+      "rows": [
+        {
+          "variant": "off",
+          "id": "tonto/10669",
+          "start": 1796722243.9733758,
+          "end": 1796722847.2955272,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_typeck/730",
+          "start": 1796722242.0623481,
+          "end": 1796722918.8048353,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_program/16402",
+          "start": 1796722241.6903017,
+          "end": 1796722928.593293,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "milc/30106",
+          "start": 1796722246.842244,
+          "end": 1796722942.4358666,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_166/800",
+          "start": 1796722242.9875462,
+          "end": 1796722972.1181383,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_s04/7954",
+          "start": 1796722247.338955,
+          "end": 1796723000.29556,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_combined/5764",
+          "start": 1796722239.996936,
+          "end": 1796723148.2735312,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_200/5108",
+          "start": 1796722245.3783402,
+          "end": 1796723176.3834784,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "xalancbmk/4478",
+          "start": 1796722244.9359524,
+          "end": 1796723241.178027,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/16629",
+          "start": 1796722246.4164374,
+          "end": 1796723250.0652263,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/6753",
+          "start": 1796720897.4448564,
+          "end": 1796723268.8000457,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_ref/5312",
+          "start": 1796722244.6521707,
+          "end": 1796723317.5070941,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/3760",
+          "start": 1796722243.6982794,
+          "end": 1796723352.0830846,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/7893",
+          "start": 1796722242.5836968,
+          "end": 1796723387.2105906,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/12322",
+          "start": 1796722240.7341537,
+          "end": 1796723441.8951826,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/9466",
+          "start": 1796722240.3166213,
+          "end": 1796723462.9925582,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "omnetpp/18492",
+          "start": 1796722241.2246146,
+          "end": 1796723525.0329072,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "milc/28462",
+          "start": 1796722247.3785036,
+          "end": 1796723277.1996164,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/12886",
+          "start": 1796722239.6306887,
+          "end": 1796723942.3022256,
+          "node": "node039"
+        }
+      ]
+    },
+    {
+      "time": 1796722248.3334222,
+      "active": 21,
+      "rows": [
+        {
+          "variant": "off",
+          "id": "tonto/10669",
+          "start": 1796722243.9733758,
+          "end": 1796722847.2955272,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_typeck/730",
+          "start": 1796722242.0623481,
+          "end": 1796722918.8048353,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_g23/50",
+          "start": 1796722248.3334222,
+          "end": 1796722917.9934769,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_program/16402",
+          "start": 1796722241.6903017,
+          "end": 1796722928.593293,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "milc/30106",
+          "start": 1796722246.842244,
+          "end": 1796722942.4358666,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_166/800",
+          "start": 1796722242.9875462,
+          "end": 1796722972.1181383,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_s04/7954",
+          "start": 1796722247.338955,
+          "end": 1796723000.29556,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_combined/5764",
+          "start": 1796722239.996936,
+          "end": 1796723148.2735312,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_200/5108",
+          "start": 1796722245.3783402,
+          "end": 1796723176.3834784,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "xalancbmk/4478",
+          "start": 1796722244.9359524,
+          "end": 1796723241.178027,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/16629",
+          "start": 1796722246.4164374,
+          "end": 1796723250.0652263,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/6753",
+          "start": 1796720897.4448564,
+          "end": 1796723268.8000457,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_ref/5312",
+          "start": 1796722244.6521707,
+          "end": 1796723317.5070941,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/3760",
+          "start": 1796722243.6982794,
+          "end": 1796723352.0830846,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/7893",
+          "start": 1796722242.5836968,
+          "end": 1796723387.2105906,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/12322",
+          "start": 1796722240.7341537,
+          "end": 1796723441.8951826,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/9466",
+          "start": 1796722240.3166213,
+          "end": 1796723462.9925582,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "omnetpp/18492",
+          "start": 1796722241.2246146,
+          "end": 1796723525.0329072,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "milc/28462",
+          "start": 1796722247.3785036,
+          "end": 1796723277.1996164,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/12886",
+          "start": 1796722239.6306887,
+          "end": 1796723942.3022256,
+          "node": "node039"
+        }
+      ]
+    },
+    {
+      "time": 1796722248.3770735,
+      "active": 22,
+      "rows": [
+        {
+          "variant": "off",
+          "id": "tonto/10669",
+          "start": 1796722243.9733758,
+          "end": 1796722847.2955272,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_typeck/730",
+          "start": 1796722242.0623481,
+          "end": 1796722918.8048353,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_g23/50",
+          "start": 1796722248.3334222,
+          "end": 1796722917.9934769,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_program/16402",
+          "start": 1796722241.6903017,
+          "end": 1796722928.593293,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "milc/30106",
+          "start": 1796722246.842244,
+          "end": 1796722942.4358666,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_166/800",
+          "start": 1796722242.9875462,
+          "end": 1796722972.1181383,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_s04/7954",
+          "start": 1796722247.338955,
+          "end": 1796723000.29556,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_combined/5764",
+          "start": 1796722239.996936,
+          "end": 1796723148.2735312,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_200/5108",
+          "start": 1796722245.3783402,
+          "end": 1796723176.3834784,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "milc/5841",
+          "start": 1796722248.3770735,
+          "end": 1796723228.181263,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "xalancbmk/4478",
+          "start": 1796722244.9359524,
+          "end": 1796723241.178027,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/16629",
+          "start": 1796722246.4164374,
+          "end": 1796723250.0652263,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/6753",
+          "start": 1796720897.4448564,
+          "end": 1796723268.8000457,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_ref/5312",
+          "start": 1796722244.6521707,
+          "end": 1796723317.5070941,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/3760",
+          "start": 1796722243.6982794,
+          "end": 1796723352.0830846,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/7893",
+          "start": 1796722242.5836968,
+          "end": 1796723387.2105906,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/12322",
+          "start": 1796722240.7341537,
+          "end": 1796723441.8951826,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/9466",
+          "start": 1796722240.3166213,
+          "end": 1796723462.9925582,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "omnetpp/18492",
+          "start": 1796722241.2246146,
+          "end": 1796723525.0329072,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "milc/28462",
+          "start": 1796722247.3785036,
+          "end": 1796723277.1996164,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/12886",
+          "start": 1796722239.6306887,
+          "end": 1796723942.3022256,
+          "node": "node039"
+        }
+      ]
+    },
+    {
+      "time": 1796722249.3096254,
+      "active": 23,
+      "rows": [
+        {
+          "variant": "off",
+          "id": "gcc_expr2/3409",
+          "start": 1796722249.3096254,
+          "end": 1796722820.6159594,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "tonto/10669",
+          "start": 1796722243.9733758,
+          "end": 1796722847.2955272,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_typeck/730",
+          "start": 1796722242.0623481,
+          "end": 1796722918.8048353,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_g23/50",
+          "start": 1796722248.3334222,
+          "end": 1796722917.9934769,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_program/16402",
+          "start": 1796722241.6903017,
+          "end": 1796722928.593293,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "milc/30106",
+          "start": 1796722246.842244,
+          "end": 1796722942.4358666,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_166/800",
+          "start": 1796722242.9875462,
+          "end": 1796722972.1181383,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_s04/7954",
+          "start": 1796722247.338955,
+          "end": 1796723000.29556,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_combined/5764",
+          "start": 1796722239.996936,
+          "end": 1796723148.2735312,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_200/5108",
+          "start": 1796722245.3783402,
+          "end": 1796723176.3834784,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "milc/5841",
+          "start": 1796722248.3770735,
+          "end": 1796723228.181263,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "xalancbmk/4478",
+          "start": 1796722244.9359524,
+          "end": 1796723241.178027,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/16629",
+          "start": 1796722246.4164374,
+          "end": 1796723250.0652263,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/6753",
+          "start": 1796720897.4448564,
+          "end": 1796723268.8000457,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_ref/5312",
+          "start": 1796722244.6521707,
+          "end": 1796723317.5070941,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/3760",
+          "start": 1796722243.6982794,
+          "end": 1796723352.0830846,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/7893",
+          "start": 1796722242.5836968,
+          "end": 1796723387.2105906,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/12322",
+          "start": 1796722240.7341537,
+          "end": 1796723441.8951826,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/9466",
+          "start": 1796722240.3166213,
+          "end": 1796723462.9925582,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "omnetpp/18492",
+          "start": 1796722241.2246146,
+          "end": 1796723525.0329072,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "milc/28462",
+          "start": 1796722247.3785036,
+          "end": 1796723277.1996164,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/12886",
+          "start": 1796722239.6306887,
+          "end": 1796723942.3022256,
+          "node": "node039"
+        }
+      ]
+    },
+    {
+      "time": 1796722249.3194547,
+      "active": 24,
+      "rows": [
+        {
+          "variant": "off",
+          "id": "gcc_expr2/3409",
+          "start": 1796722249.3096254,
+          "end": 1796722820.6159594,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "tonto/10669",
+          "start": 1796722243.9733758,
+          "end": 1796722847.2955272,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_typeck/730",
+          "start": 1796722242.0623481,
+          "end": 1796722918.8048353,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_g23/50",
+          "start": 1796722248.3334222,
+          "end": 1796722917.9934769,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_program/16402",
+          "start": 1796722241.6903017,
+          "end": 1796722928.593293,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "milc/30106",
+          "start": 1796722246.842244,
+          "end": 1796722942.4358666,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_166/800",
+          "start": 1796722242.9875462,
+          "end": 1796722972.1181383,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_s04/7954",
+          "start": 1796722247.338955,
+          "end": 1796723000.29556,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_combined/5764",
+          "start": 1796722239.996936,
+          "end": 1796723148.2735312,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "gcc_200/5108",
+          "start": 1796722245.3783402,
+          "end": 1796723176.3834784,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "milc/5841",
+          "start": 1796722248.3770735,
+          "end": 1796723228.181263,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "xalancbmk/4478",
+          "start": 1796722244.9359524,
+          "end": 1796723241.178027,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/16629",
+          "start": 1796722246.4164374,
+          "end": 1796723250.0652263,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/6753",
+          "start": 1796720897.4448564,
+          "end": 1796723268.8000457,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "milc/13081",
+          "start": 1796722249.3194547,
+          "end": 1796723267.2191057,
+          "node": "node040"
+        },
+        {
+          "variant": "heal22",
+          "id": "omnetpp/18492",
+          "start": 1796720731.8219395,
+          "end": 1796722328.452363,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_ref/5312",
+          "start": 1796722244.6521707,
+          "end": 1796723317.5070941,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "bzip2_source/3760",
+          "start": 1796722243.6982794,
+          "end": 1796723352.0830846,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/7893",
+          "start": 1796722242.5836968,
+          "end": 1796723387.2105906,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/12322",
+          "start": 1796722240.7341537,
+          "end": 1796723441.8951826,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "soplex_pds-50/9466",
+          "start": 1796722240.3166213,
+          "end": 1796723462.9925582,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "omnetpp/18492",
+          "start": 1796722241.2246146,
+          "end": 1796723525.0329072,
+          "node": "node039"
+        },
+        {
+          "variant": "off",
+          "id": "milc/28462",
+          "start": 1796722247.3785036,
+          "end": 1796723277.1996164,
+          "node": "node040"
+        },
+        {
+          "variant": "off",
+          "id": "mcf/12886",
+          "start": 1796722239.6306887,
+          "end": 1796723942.3022256,
+          "node": "node039"
+        }
+      ]
+    },
+    {
+      "time": 1796746281.6900523,
+      "active": 25,
+      "rows": [
+        {
+          "variant": "paper_static128",
+          "id": "soplex_pds-50/9466",
+          "start": 1796746061.1287246,
+          "end": 1796747093.267678,
+          "node": "node030"
+        },
+        {
+          "variant": "paper_static128",
+          "id": "gobmk_trevord/4532",
+          "start": 1796746088.8349302,
+          "end": 1796746750.9161744,
+          "node": "node030"
+        },
+        {
+          "variant": "paper_static128",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796746082.6049519,
+          "end": 1796746520.6715472,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static128",
+          "id": "h264ref_sss/185055",
+          "start": 1796745970.3009458,
+          "end": 1796746410.899518,
+          "node": "node042"
+        },
+        {
+          "variant": "paper_static128",
+          "id": "omnetpp/18492",
+          "start": 1796746034.392912,
+          "end": 1796747333.021918,
+          "node": "node039"
+        },
+        {
+          "variant": "paper_static128",
+          "id": "gcc_166/800",
+          "start": 1796746126.374939,
+          "end": 1796746740.448118,
+          "node": "node031"
+        },
+        {
+          "variant": "paper_static64",
+          "id": "gcc_166/800",
+          "start": 1796745938.282902,
+          "end": 1796746564.451031,
+          "node": "node030"
+        },
+        {
+          "variant": "paper_static64",
+          "id": "perlbench_diffmail/2097",
+          "start": 1796745900.244137,
+          "end": 1796746333.3942366,
+          "node": "node031"
+        },
+        {
+          "variant": "paper_static64",
+          "id": "soplex_pds-50/9466",
+          "start": 1796745878.6086252,
+          "end": 1796746908.8602407,
+          "node": "node030"
+        },
+        {
+          "variant": "paper_static64",
+          "id": "omnetpp/18492",
+          "start": 1796745835.521486,
+          "end": 1796747008.8834643,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static64",
+          "id": "gobmk_trevord/4532",
+          "start": 1796745916.8195074,
+          "end": 1796747111.9384377,
+          "node": "node041"
+        },
+        {
+          "variant": "paper_static64_hot",
+          "id": "soplex_pds-50/9466",
+          "start": 1796746281.6900523,
+          "end": 1796747343.2461553,
+          "node": "node032"
+        },
+        {
+          "variant": "heal64_compact",
+          "id": "omnetpp/18492",
+          "start": 1796744979.7117324,
+          "end": 1796746421.774793,
+          "node": "node041"
+        },
+        {
+          "variant": "paper_static64_hot",
+          "id": "omnetpp/18492",
+          "start": 1796746179.7878208,
+          "end": 1796747306.216319,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static64_hot",
+          "id": "h264ref_sss/185055",
+          "start": 1796746163.8532672,
+          "end": 1796746594.6657612,
+          "node": "node042"
+        },
+        {
+          "variant": "heal64_clear262k",
+          "id": "soplex_pds-50/9466",
+          "start": 1796745621.099477,
+          "end": 1796746633.4553473,
+          "node": "node031"
+        },
+        {
+          "variant": "heal64_clear262k",
+          "id": "omnetpp/18492",
+          "start": 1796745541.7454674,
+          "end": 1796746642.1470368,
+          "node": "node032"
+        },
+        {
+          "variant": "heal64_clear262k",
+          "id": "gobmk_trevord/4532",
+          "start": 1796745642.558922,
+          "end": 1796746393.897347,
+          "node": "node040"
+        },
+        {
+          "variant": "heal64_clear262k",
+          "id": "gcc_166/800",
+          "start": 1796745648.08967,
+          "end": 1796746377.9375324,
+          "node": "node032"
+        },
+        {
+          "variant": "heal64_k4",
+          "id": "soplex_pds-50/9466",
+          "start": 1796744893.0330043,
+          "end": 1796746488.9406967,
+          "node": "node039"
+        },
+        {
+          "variant": "valid_override",
+          "id": "bzip2_source/3760",
+          "start": 1796744840.701382,
+          "end": 1796746625.3946452,
+          "node": "node041"
+        },
+        {
+          "variant": "heal64_hot",
+          "id": "omnetpp/18492",
+          "start": 1796745084.8842895,
+          "end": 1796746477.080643,
+          "node": "node039"
+        },
+        {
+          "variant": "native_clear262k",
+          "id": "soplex_pds-50/9466",
+          "start": 1796745410.225323,
+          "end": 1796746403.1341715,
+          "node": "node031"
+        },
+        {
+          "variant": "native_clear262k",
+          "id": "omnetpp/18492",
+          "start": 1796745404.6668358,
+          "end": 1796746520.4877257,
+          "node": "node032"
+        },
+        {
+          "variant": "heal64_hot",
+          "id": "soplex_pds-50/9466",
+          "start": 1796745101.50652,
+          "end": 1796746420.2055478,
+          "node": "node042"
+        }
+      ]
+    },
+    {
+      "time": 1796748616.2209547,
+      "active": 26,
+      "rows": [
+        {
+          "variant": "paper_static128",
+          "id": "lbm/6382",
+          "start": 1796747925.207184,
+          "end": 1796748697.3327112,
+          "node": "node039"
+        },
+        {
+          "variant": "paper_static128",
+          "id": "mcf/6753",
+          "start": 1796747919.7481356,
+          "end": 1796749910.4726892,
+          "node": "node041"
+        },
+        {
+          "variant": "paper_static64",
+          "id": "mcf/6753",
+          "start": 1796747908.8982227,
+          "end": 1796749590.4275112,
+          "node": "node040"
+        },
+        {
+          "variant": "paper_static64",
+          "id": "lbm/6382",
+          "start": 1796747914.0800676,
+          "end": 1796748642.9400527,
+          "node": "node042"
+        },
+        {
+          "variant": "paper_static64_hot",
+          "id": "mcf/6753",
+          "start": 1796747930.5191894,
+          "end": 1796749517.3986473,
+          "node": "node031"
+        },
+        {
+          "variant": "heal64_clear262k",
+          "id": "mcf/6753",
+          "start": 1796747897.8164814,
+          "end": 1796749511.772689,
+          "node": "node030"
+        },
+        {
+          "variant": "heal64_compact",
+          "id": "mcf/6753",
+          "start": 1796747864.4039376,
+          "end": 1796749593.523856,
+          "node": "node032"
+        },
+        {
+          "variant": "heal64_k4",
+          "id": "mcf/6753",
+          "start": 1796747853.034757,
+          "end": 1796749447.2561624,
+          "node": "node031"
+        },
+        {
+          "variant": "paper_static128_hot",
+          "id": "mcf/6753",
+          "start": 1796747941.3824983,
+          "end": 1796749640.306083,
+          "node": "node032"
+        },
+        {
+          "variant": "valid_override",
+          "id": "gcc_g23/50",
+          "start": 1796748143.4275563,
+          "end": 1796748623.1853428,
+          "node": "node030"
+        },
+        {
+          "variant": "valid_override",
+          "id": "gcc_typeck/730",
+          "start": 1796748142.4558878,
+          "end": 1796748719.4722173,
+          "node": "node030"
+        },
+        {
+          "variant": "valid_override",
+          "id": "gcc_200/5108",
+          "start": 1796748142.9242318,
+          "end": 1796748728.582506,
+          "node": "node030"
+        },
+        {
+          "variant": "valid_override",
+          "id": "bzip2_program/16402",
+          "start": 1796748142.2948792,
+          "end": 1796748739.396404,
+          "node": "node030"
+        },
+        {
+          "variant": "valid_override",
+          "id": "bzip2_chicken/2802",
+          "start": 1796748542.068997,
+          "end": 1796748910.1792676,
+          "node": "node030"
+        },
+        {
+          "variant": "valid_override",
+          "id": "bzip2_combined/5764",
+          "start": 1796748141.7432632,
+          "end": 1796748923.0975986,
+          "node": "node030"
+        },
+        {
+          "variant": "valid_override",
+          "id": "gamess_gradient/12613",
+          "start": 1796748616.2209547,
+          "end": 1796748983.1152391,
+          "node": "node030"
+        },
+        {
+          "variant": "valid_override",
+          "id": "gcc_cpdecl/1944",
+          "start": 1796748458.0452754,
+          "end": 1796749063.2366357,
+          "node": "node030"
+        },
+        {
+          "variant": "heal64_hot",
+          "id": "mcf/6753",
+          "start": 1796747875.1062708,
+          "end": 1796749911.402211,
+          "node": "node041"
+        },
+        {
+          "variant": "valid_override",
+          "id": "gamess_cytosine/6705",
+          "start": 1796748615.7149518,
+          "end": 1796749009.7269125,
+          "node": "node030"
+        },
+        {
+          "variant": "native_clear262k",
+          "id": "mcf/6753",
+          "start": 1796747886.5652857,
+          "end": 1796749478.4402106,
+          "node": "node031"
+        },
+        {
+          "variant": "native_clear262k",
+          "id": "lbm/6382",
+          "start": 1796747892.5567675,
+          "end": 1796749158.3264751,
+          "node": "node039"
+        },
+        {
+          "variant": "valid_override",
+          "id": "astar_biglakes/6185",
+          "start": 1796748597.5972958,
+          "end": 1796749117.4461148,
+          "node": "node030"
+        },
+        {
+          "variant": "valid_override",
+          "id": "gobmk_13x13/8760",
+          "start": 1796748505.8880434,
+          "end": 1796749149.34229,
+          "node": "node030"
+        },
+        {
+          "variant": "valid_override",
+          "id": "gobmk_trevorc/883",
+          "start": 1796748535.3534212,
+          "end": 1796749152.8009894,
+          "node": "node030"
+        },
+        {
+          "variant": "valid_override",
+          "id": "gcc_scilab/373",
+          "start": 1796748577.6774316,
+          "end": 1796749163.9800417,
+          "node": "node030"
+        },
+        {
+          "variant": "valid_override",
+          "id": "gobmk_score2/13127",
+          "start": 1796748596.9881423,
+          "end": 1796749177.1958783,
+          "node": "node030"
+        }
+      ]
+    }
+  ],
+  "over_budget_intervals": [
+    {
+      "start": 1796746281.6900523,
+      "end": 1796746333.3942366,
+      "simulations": 25
+    },
+    {
+      "start": 1796746389.22731,
+      "end": 1796746393.897347,
+      "simulations": 25
+    },
+    {
+      "start": 1796748615.7149518,
+      "end": 1796748616.2209547,
+      "simulations": 25
+    },
+    {
+      "start": 1796748616.2209547,
+      "end": 1796748623.1853428,
+      "simulations": 26
+    },
+    {
+      "start": 1796748623.1853428,
+      "end": 1796748642.9400527,
+      "simulations": 25
+    }
+  ],
+  "seconds_by_over_budget_concurrency": {
+    "25": 76.63493418693542,
+    "26": 6.964388132095337
+  },
+  "cause": "node041 SSH probe failed at1796748608; task_slots treated its missing lists aszero and the native-observer evaluator admitted two extra points while preseeded other-variant jobs remained active.",
+  "requirement_met": false,
+  "measurement_artifacts_modified": false,
+  "simulator_rerun": false,
+  "correction": "No future jobs remain. Task-owned launchers now fail closed when any node probe lacks task process lists. Original runner and its recorded snapshots remain unchanged. No past compliance claim is retroactively repaired."
+}

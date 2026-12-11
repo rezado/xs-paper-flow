@@ -381,6 +381,48 @@ class AuditTests(Fixture):
 
 
 class DiagnosisTests(Fixture):
+    def test_native_hotspots_work_without_renderers_or_ledger_signal_projection(self):
+        baseline, candidate = self.pair()
+        output = self.root / 'diagnostics'
+        raw_path = Path(candidate['points'][0]['stats'])
+        raw = raw_path.read_text()
+        raw_path.write_text(raw.replace('---------- End Simulation Statistics ----------',
+            'system.cpu.MemDepUnit__0.mdpFalseDepAtCommit 7\n'
+            'system.cpu.tea.samples 100\nsystem.cpu.tea.samplesByState::Stalled 30\n'
+            'system.cpu.dip.sampledSlots 800\nsystem.cpu.dip.slotsByCause::S_REN 40\n'
+            '---------- End Simulation Statistics ----------'))
+        signals = [dict(metric=name, direction='decrease', rationale='synthetic') for name in
+                   ('system.cpu.MemDepUnit__0.mdpFalseDepAtCommit', 'missing')]
+        with patch.object(diagnostics, 'tool', side_effect=AssertionError('No renderer')):
+            diagnostics.diagnose(dict(paper_id='synthetic', expected_signals=signals),
+                                 self.dataset, baseline, candidate, output, use_xs_perf=False)
+        points = load(output / 'hotspot_evidence.json')['points']
+        self.assertTrue(points)
+        for point in points:
+            self.assertEqual(set(point['sides']), {'baseline', 'candidate'})
+            for side in point['sides'].values():
+                self.assertEqual(side['expected_signals'][signals[0]['metric']], 7)
+                self.assertIsNone(side['expected_signals']['missing'])
+                self.assertEqual(side['retired_instructions'], 20000000)
+                self.assertAlmostEqual(side['tea_shares']['samplesByState::Stalled'], .3)
+                self.assertAlmostEqual(side['dip_shares']['slotsByCause::S_REN'], .05)
+        # Raw evidence must not rewrite or zero-fill the frozen ledger.
+        self.assertTrue(all(not p['counters'] for p in candidate['points']))
+
+    def test_native_hotspots_keep_unavailable_side_unknown(self):
+        baseline, candidate = self.pair()
+        for point in baseline['points']:
+            point['stats'] = None
+        output = self.root / 'diagnostics'
+        diagnostics.diagnose(dict(paper_id='synthetic', expected_signals=[
+            dict(metric='system.cpu.numCycles', direction='decrease', rationale='synthetic')]),
+            self.dataset, baseline, candidate, output, use_xs_perf=False)
+        for point in load(output / 'hotspot_evidence.json')['points']:
+            before, after = point['sides']['baseline'], point['sides']['candidate']
+            self.assertIsNone(before['expected_signals']['system.cpu.numCycles'])
+            self.assertIsNone(before['memory_dram'])
+            self.assertEqual(after['expected_signals']['system.cpu.numCycles'], 30000000)
+
     def test_score_uses_runtime_geomean(self):
         a, b = self.pair()
         for p in b['points']:
@@ -509,6 +551,23 @@ class DatabaseTests(Fixture):
 
 
 class OrchestratorTests(Fixture):
+    def test_shared_agent_prompt_preserves_role_and_sandbox(self):
+        for role in orchestrator.ROLES:
+            output = self.root / role
+            def invoke(command, **kwargs):
+                self.assertIn('Role: ' + role, kwargs['input'])
+                self.assertIn(orchestrator.ROLE_TASKS[role], kwargs['input'])
+                self.assertIn('Flow repository:', kwargs['input'])
+                expected = 'workspace-write' if role in ('gem5_implementer', 'rtl_implementer') else 'read-only'
+                self.assertEqual(command[command.index('--sandbox') + 1], expected)
+                save(output / 'response.json', dict(role=role, status='completed',
+                    result_path=None, evidence=[], limitations=[], agent_auto_accept=False))
+                return subprocess.CompletedProcess(command, 0)
+            with self.subTest(role=role), patch.object(orchestrator.subprocess, 'run', side_effect=invoke) as run:
+                result = orchestrator.call_agent(role, 'Synthetic scoped task', self.root, output)
+                self.assertEqual(result['role'], role)
+                run.assert_called_once()
+
     def config(self, approval=False):
         evidence = self.root / 'evidence.txt'
         evidence.write_text('fixture only')
@@ -529,6 +588,36 @@ class OrchestratorTests(Fixture):
         with self.assertRaisesRegex(ValueError, 'independent audit'):
             orchestrator.run(path, self.root / 'state.json')
         self.assertEqual(load(self.root / 'state.json')['completed'], ['paper_spec', 'implementation'])
+
+    def test_six_stage_flow_keeps_final_audit_and_scope_gates(self):
+        for full, allow_subset in ((True, False), (False, True), (False, False)):
+            path = self.config()
+            config = load(path)
+            config['stages'] = [s for s in config['stages'] if s['name'] != 'adaptation']
+            verdict = self.root / 'verdict.json'
+            save(verdict, dict(schema_version=1, paper_id='fixture', baseline_run_id='a',
+                candidate_run_id='b', passed=True, full_signoff=full, checks={}, evidence=[],
+                errors=[], agent_auto_accept=False))
+            for stage in (config['stages'][2], config['stages'][-1]):
+                stage['evidence'] = [dict(path=str(verdict), contract='audit_verdict')]
+            config['stages'][-1]['allow_subset_report'] = allow_subset
+            save(path, config)
+            state_path = self.root / f'state-{full}-{allow_subset}.json'
+            with self.subTest(full=full, allow_subset=allow_subset):
+                if not full and not allow_subset:
+                    with self.assertRaisesRegex(ValueError, 'Subset audit'):
+                        orchestrator.run(path, state_path)
+                    self.assertNotIn('audit_report', load(state_path)['completed'])
+                else:
+                    state = orchestrator.run(path, state_path)
+                    self.assertEqual(state['status'], 'completed' if full else 'completed_subset_report')
+                    self.assertEqual(len(state['completed']), 6)
+
+        # A receipt file alone cannot replace the final audit, even at index 5.
+        config['stages'][-1]['evidence'] = [dict(path=str(verdict))]
+        save(path, config)
+        with self.assertRaisesRegex(ValueError, 'independent audit'):
+            orchestrator.run(path, self.root / 'no-final-audit.json')
 
     def test_resume_rejects_mutated_flow(self):
         path = self.config(True)

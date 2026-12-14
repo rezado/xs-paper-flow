@@ -7,6 +7,7 @@ import re
 
 from .common import ROOT, digest, load, save, sha256
 from .schemas import validate
+from .paper_report import write_report
 
 
 CONTRACT_AREAS = ('coherence', 'allocation', 'timing_ports', 'metadata', 'cost')
@@ -69,7 +70,7 @@ def init(config):
 xs-paper-flow paper-stage --experiment {config['experiment_dir']}/experiment.json <stage>
 ```
 
-阶段命令只消费证据；实际执行遵循当前授权。新增轮次使用新的 flow state。
+阶段命令只消费证据；实际执行遵循当前授权。新增轮次使用新的 flow state。adapt 自动生成 rtl_report.md，优先交付 Markdown。
 `adapt` 返回 `ready_for_ci` 后启动目标仓库的正式 CI；收齐 CI run 身份和原始产物、填入 Tier 3 并完成独立审查后，才执行 `finalize`。CI 未完成时保留“待 CI”状态，不用本地结果替代。
 ''')
     return dict(experiment=str(folder / 'experiment.json'), flow_config=str(folder / 'flow_config.json'),
@@ -317,17 +318,29 @@ def run_stage(config, stage):
             candidate_run_id=current['variant'], passed=True, full_signoff=result.get('full_signoff', False),
             checks={'rtl_evidence_gates': True}, evidence=[str(folder / files[stage])], errors=[], agent_auto_accept=False)
         save(folder / ('audit_verdict.json' if stage == 'finalize' else 'gate1_audit.json'), validate('audit_verdict', verdict))
-    if stage == 'finalize':
-        rows = ['| 轮次 / 候选 | 快筛几何收益 | 最差点 | 新增状态 bit |', '|---|---:|---:|---:|']
+    if stage in ('adapt', 'finalize'):
+        action = {
+            'gain': '达到收益与回退目标',
+            'ready_for_ci': '快筛达标，待正式 CI',
+            'stop_budget': '预算用尽，尚未证明机制无效',
+            'stop_upper_bound': '当前证据支持的收益上界低于目标',
+            'iterate': '当前方案未达标，继续验证新假设',
+        }[result['decision']]
+        review = '已完成独立审查' if stage == 'finalize' else '探索阶段，尚未完成最终审查'
+        rows = [f"# {config['title']}", '', f"**{action}** · {review}", '',
+                f"目标收益 ≥ {plan['min_gain_pct']}%，单点回退 ≤ {plan['max_regression_pct']}%，"
+                f"新增状态 ≤ {plan['max_state_bits']} bit。物理 PPA 需单独验证。", '',
+                f"正式范围 `{plan['official_scope']}` · 冻结权重收益 " +
+                (f"{result['official']['gain_pct']:+.4f}%" if result['official'] else '暂无'), '',
+                '## 各轮快筛', '',
+                '| 轮次 / 候选 | 等权几何收益 | 最差点 | 新增状态 bit |', '|---|---:|---:|---:|']
         rows += [f"| {r['round']} / {r['variant']} | {m['gain_pct']:+.4f}% | {m['worst_gain_pct']:+.4f}% | {r['added_state_bits']} |"
                  for r, m in zip(rounds, result['history'])]
-        (folder / 'rtl_report.md').write_text(
-            f"# {config['title']}：{result['decision']}\n\n"
-            f"正式范围：{plan['official_scope']}；范围内签核：{result['full_signoff']}。\n\n" +
-            '\n'.join(rows) + '\n\n' +
-            (f"正式加权收益：{result['official']['gain_pct']:+.4f}%。\n\n" if result['official'] else '') +
-            f"诊断：{current['diagnosis']['conclusion']}\n\n消融：{current['ablation']['conclusion']}\n\n" +
-            '证据及限制见 [experiment_summary.json](experiment_summary.json)、[rtl_plan.json](rtl_plan.json)、'
-            '[rtl_rounds.json](rtl_rounds.json)、[audit_verdict.json](audit_verdict.json)。\n\n' +
-            '\n'.join(result['limitations']) + '\n')
+        rows += ['', '## 当前改动与诊断', '', current['change'], '', current['diagnosis']['conclusion'],
+                 '', current['ablation']['conclusion']]
+        if result['decision'] == 'iterate':
+            rows += ['', '## 下一步', '', current['next_hypothesis']]
+        rows += ['', '## 证据', '', '[计划](rtl_plan.json) · [逐轮记录](rtl_rounds.json) · '
+                 + ('[审查](audit_verdict.json)' if stage == 'finalize' else '[本轮决策](adaptation.json)')]
+        write_report(folder / 'rtl_report.md', '\n'.join(rows) + '\n')
     return result

@@ -36,7 +36,7 @@ xs-paper-flow paper-stage --experiment experiments/rtl-policy/experiment.json fr
 | gate1 | 当前轮假设/反证/最小 patch、制品哈希与成本；Tier 0 功能和 Tier 1 定向验证 |
 | evaluate | Tier 2 固定收益/保护点，先通过官方/本地 baseline 对齐 |
 | diagnose | 原始测量支持的解释与反例 |
-| adapt | 复算各轮、封存历史，决定继续、CI 或停止 |
+| adapt | 复算各轮、封存历史，决定继续、CI 或停止，生成探索版 `rtl_report.md` |
 | finalize | 正式达标或有界停止，独立审查后输出摘要、审计与 `rtl_report.md` |
 
 Tier 0 的固定键为 `chisel_exhaustive / chisel_random / directory_sram / verilator_build / gsim_build / difftest / default_off_equivalence`，引用实际命令、配置覆盖和结果。按受支持子系统选择功能、存储、仲裁、生命周期与恢复边界；`directory_sram` 是现有字段名，证据应覆盖实际目标存储接口，不要求无关的 cache 条件。

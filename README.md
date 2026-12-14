@@ -1,6 +1,6 @@
 # xs-paper-flow
 
-把论文或优化想法交给 agent，完成香山目标子系统的规格、GEM5 探索、效果分析和 RTL 实现。用户提供来源、目标与约束，agent 补齐环境和实验参数。
+从论文中寻找能在当前香山基线上带来净性能收益的机制。默认用 GEM5 探索，按需迁移 RTL。以 Markdown 交付结论和证据，可选 HTML 图表。
 
 Python 3.11+，核心仅依赖标准库：
 
@@ -21,20 +21,20 @@ xs-paper-flow start --paper papers/my-paper.pdf --title '优化研究' --id my-p
 
 标题、ID可推导，目标用 `--goal` 补充；也可 `start --request request.json`。建项只写模板，不构建或仿真。把生成的 `ai_task.md` 交给 agent，统一遵循 [通用流程](prompts/ai_entrypoint.md) 或使用[仓库技能](.agents/skills/xs-paper-flow/SKILL.md)。
 
-工作循环为 **定义 → 实现/测量 → 解释/决定**。根据实际问题选择观测与实验，分析记录复用现有产物。
-
-| 执行后端 | 默认阶段 | 输出 |
-|---|---|---|
-| GEM5 | spec → freeze → gate1 → evaluate → diagnose → finalize | 离线分析；最终性能验收优先使用正式 CI |
-| RTL | 上述阶段，finalize 前增加 adapt 逐轮决策 | 有范围的收益/停止报告；最终性能验收优先使用正式 CI |
-
-本地结果用于预筛和诊断。正式 CI 不可用、未完成或原始产物不全时，性能验收保持“待 CI”；agent 执行规则见[通用流程](prompts/ai_entrypoint.md)。
+模型可自主选择实现、诊断和迭代路径。首版回退时，先检查机制触发与局部获益，判断能否通过适配保留收益。已有实验可继续使用单阶段命令。
 
 ```bash
-# agent 补齐规格、实现及环境，并收齐最终验收所需的 CI 原件后
+# 补齐实现、环境和规格后，运行到探索报告
 xs-paper-flow flow --config experiments/my-paper/flow_config.json \
-  --state experiments/my-paper/flow_state.json
-# GEM5 离线报告
+  --state experiments/my-paper/flow_state.json --explore
+```
+
+GEM5 在 diagnose 生成 `paper_report.md`，RTL 在 adapt 生成 `rtl_report.md`，均位于实验目录。探索结束不代表性能验收。正式 CI 原件入账后，使用原状态去掉 `--explore` 完成最终审计。详见[通用流程](prompts/ai_entrypoint.md)。
+
+```bash
+# 已有 GEM5 诊断可离线生成 Markdown，不调度仿真
+xs-paper-flow report-md --experiment-dir experiments/my-paper
+# 可选 HTML 图表
 xs-paper-flow report-pack --experiment-dir experiments/my-paper --output-dir reports/my-paper
 ```
 

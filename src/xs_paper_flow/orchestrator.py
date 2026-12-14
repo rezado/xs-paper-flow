@@ -95,7 +95,7 @@ def check_stage(stage, workspace=ROOT):
         raise ValueError('Gate1/final stage must include an independent audit verdict')
 
 
-def run(config_path, state_path, approve_spec=False):
+def run(config_path, state_path, approve_spec=False, *, explore=False):
     config = load(config_path)
     workspace = ROOT / config.get('workspace', '.')
     names = [s['name'] for s in config['stages']]
@@ -118,6 +118,10 @@ def run(config_path, state_path, approve_spec=False):
             if stage['name'] in state['completed']:
                 check_stage(stage, workspace)
                 continue
+            if explore and stage['name'] == 'audit_report':
+                state.update(status='exploration_complete', current_stage=None)
+                save(state_path, state)
+                return state
             if index == 1 and config.get('require_spec_approval', False) and not state['spec_approved']:
                 state['status'] = 'awaiting_spec_approval'
                 save(state_path, state)

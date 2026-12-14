@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import unquote, urlsplit
 
-from . import auditor, diagnostics, evaluation, orchestrator, runner
+from . import auditor, diagnostics, evaluation, orchestrator, paper_report, runner
 from .common import ROOT, digest, environment, load, save, sha256
 from .schemas import validate
 
@@ -149,13 +149,15 @@ def start(request):
 目标与约束：{config.get('goal') or '根据来源制定可证伪目标和实验预算'}
 实验配置：{_portable(experiment / 'experiment.json')}
 
-按 prompts/ai_entrypoint.md 执行，补齐规格、构建与环境后逐阶段推进。先完成本地筛选并诊断；达到最终验收条件后启动目标仓库的正式 CI。CI 原始结果和 run 身份齐全后，再执行 finalize 并生成报告。CI 未完成时不要运行会自动进入 finalize 的 flow：
+按 prompts/ai_entrypoint.md 探索论文在当前基线上的净性能收益。区分原论文、适配和新假设。
+补齐环境与候选后可执行：
 
 ```bash
-xs-paper-flow paper-stage --experiment {_portable(experiment / 'experiment.json')} <stage>
-xs-paper-flow report-pack --experiment-dir {config['experiment_dir']} --output-dir reports/{config['paper_id']}
+xs-paper-flow flow --config {_portable(experiment / 'flow_config.json')} --state {_portable(experiment / 'flow_state.json')} --explore
 ```
 
+诊断自动生成 paper_report.md。将设计取舍、原因和下一步写在自动区之后，HTML 按需补充。
+未达预期时根据正负贡献和触发证据决定如何改进。正式 CI 原件到齐后再完成验收。
 模板未完成；只有 off 时先补候选。命令所需字段与测量契约见 docs/usage.md。
 '''
     (experiment / 'ai_task.md').write_text(task)
@@ -292,6 +294,8 @@ def diagnose(config):
             contexts[variant] = context
     if config.get('use_history_db') is True:
         save(experiment / 'diagnosis_history_context.json', dict(variants=contexts, agent_auto_accept=False))
+    paper_report.write_report(experiment / 'paper_report.md',
+        paper_report.markdown(config, spec, results, len(baseline['population'])))
     return results
 
 
@@ -310,11 +314,14 @@ def finalize(config):
     ledgers = {v: validate('eval_ledger', load(_paths(config, v)[1])) for v in config['variants']}
     impls = {v: validate('impl_manifest', load(_paths(config, v)[2])) for v in config['variants']}
     base = config['baseline_variant']
-    variants, audits = {}, {}
+    variants, audits, results = {}, {}, {}
     for variant, ledger in ledgers.items():
         folder, _, _ = _paths(config, variant)
         names = [p['id'] for p in ledger['points'] if p['status'] == 'success']
-        metrics, _, _ = diagnostics.score(dataset, ledgers[base], ledger)
+        metrics, rows, _ = diagnostics.score(dataset, ledgers[base], ledger)
+        if variant != base:
+            results[variant] = dict(metrics=metrics, contributions=rows,
+                baseline_run_id=ledgers[base]['run_id'], candidate_run_id=ledger['run_id'])
         # Final scope also includes Gate1 points outside the last funnel tier.
         scoped_ledger = dict(ledger, summary=metrics)
         verdict = auditor.audit(ledgers[base], scoped_ledger, dataset, names,
@@ -339,8 +346,7 @@ def finalize(config):
         metrics = evaluation.marginal(dataset, ledgers[base], ledgers[a], ledgers[b], names)
         transitions.append(dict(before=a, after=b, common_scope_points=names, points=len(names), metrics=metrics))
     full = all(a['passed'] and a['full_signoff'] for a in audits.values())
-    measured = [v for v in ordered[1:] if variants[v]['metrics']['delta_spec06'] is not None]
-    best = max(measured, key=lambda v: variants[v]['metrics']['delta_spec06']) if measured else None
+    best = paper_report.best_variant(results) if all(a['passed'] for a in audits.values()) else None
     summary = dict(paper_id=config['paper_id'], title=config['title'], subsystem=config['subsystem'],
         baseline_variant=base, identity=ledgers[base]['identity'], variants=variants,
         best_variant=best, benchmark_count=len({p['benchmark'] for p in dataset['points']}),
@@ -357,6 +363,8 @@ def finalize(config):
     save(experiment / 'audit_verdict.json', validate('audit_verdict', verdict))
     if not verdict['passed']:
         raise ValueError('Final audit failed: ' + str(verdict['errors']))
+    paper_report.write_report(experiment / 'paper_report.md', paper_report.markdown(
+        config, load(experiment / 'paper_spec.json'), results, len(ledgers[base]['population']), audited=True))
     return summary
 
 

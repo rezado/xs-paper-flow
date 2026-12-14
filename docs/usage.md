@@ -21,7 +21,7 @@ xs-paper-flow start --paper papers/my-paper.pdf --title "我的优化论文" \
 {"paper": "https://example.org/paper.pdf", "title": "我的优化论文", "goal": "先验证机制"}
 ```
 
-生成 `experiment.json`、`paper_spec.json`、`flow_config.json`、`ai_task.md`。建项不检查测量环境、不编译、不仿真。把任务书和[AI 入口操作手册](../prompts/ai_entrypoint.md)交给 AI，由其按当前 Git/worktree 规则实施、补齐规格与构建/环境证据、推进流程和输出离线战报。
+生成 `experiment.json`、`paper_spec.json`、`flow_config.json`、`ai_task.md`。建项不检查测量环境、不编译、不仿真。把任务书和[AI 入口操作手册](../prompts/ai_entrypoint.md)交给 AI，由其按当前 Git/worktree 规则实施、补齐规格与构建/环境证据、推进探索并输出 Markdown 报告。
 
 ## 极简 experiment.json
 
@@ -99,7 +99,7 @@ GEM5 默认六阶段的动作依次为：
 5. `diagnose`：执行 diagnostics.diagnose，诊断赢家与退化点；默认不生成历史上下文。
 6. `finalize`：重新核验原始证据，输出 experiment_summary.json、兼容 mvp_summary.json 与 audit_verdict.json。
 
-`flow` 会连续执行配置中的全部阶段。最终 CI 证据尚未到齐时，使用 `paper-stage` 单步执行到 `diagnose`，完成 CI 结果入账后再执行 `finalize`；详见[通用 agent 流程](../prompts/ai_entrypoint.md)。
+`flow --explore` 自动执行到 GEM5 diagnose 或 RTL adapt，状态为 `exploration_complete`。也可用 `paper-stage` 单步执行。默认 `flow` 继续完成最终审计，正式性能验收须先收齐 CI 原件。续跑使用相同配置和状态。
 
 建项时未知候选，因此 flow 使用固定阶段回执，AI 补 variants 后不需重建流程文件。只有 off 时不能推进正式评测。Gate1 和最终回执保持 audit_verdict 契约检查；`flow` 用配置哈希和锁支持断点恢复，同一测量身份不得重复启动。
 
@@ -155,7 +155,17 @@ xs-hist web --db data/history_knowledge.sqlite --out reports/feature-db-web
 
 复制输出目录后打开 index.html；可用 --serve --host 127.0.0.1 --port 0 预览。独立的 init-db / query / ingest 测量知识持久化接口保留，正式流程不自动调用。
 
-## 离线战报与清理
+## Markdown 主报告与可选 HTML
+
+GEM5 的 diagnose 和通过审计的 finalize 自动生成或刷新实验目录下的 `paper_report.md`。报告按实际点集和权重分组。多组时摘要 `best_variant` 为空，比较不同设计须另取共同范围。组内最高仅描述实测排序，不表示自动接受。全量覆盖与正式 CI 分开判断。
+
+```bash
+xs-paper-flow report-md --experiment-dir experiments/my-paper
+```
+
+离线命令只读取已有诊断、规格和账本。可加 `--out /path/to/summary.md`。核对运行身份、测量点、CPI 和贡献，缺诊断的候选单列，身份不符则拒绝。离线结果不替代审计。将论文适配、证据解释、失败和下一轮判断追加在自动区结束标记之后。刷新保留末尾文字，交付前检查其时效。HTML 仅作按需补充。
+
+## 图表与清理
 
 ```bash
 xs-paper-flow report-pack --experiment-dir experiments/my-paper --output-dir reports/my-paper

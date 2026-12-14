@@ -171,6 +171,9 @@ class RtlMigrationTests(unittest.TestCase):
     def test_ready_for_ci_is_not_final_gain(self):
         self.freeze()
         self.assertEqual(self.stage('adapt')['decision'], 'ready_for_ci')
+        preview = (self.folder / 'rtl_report.md').read_text()
+        self.assertIn('待正式 CI', preview)
+        self.assertIn('尚未完成最终审查', preview)
         with self.assertRaisesRegex(ValueError, 'CI evidence pending'):
             self.stage('finalize')
         self.assertFalse((self.folder / 'audit_verdict.json').exists())

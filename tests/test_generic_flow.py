@@ -103,7 +103,18 @@ class GenericFlowTests(Fixture):
               patch.object(runner, 'submit', side_effect=AssertionError('No simulation')),
               patch.object(evaluation, 'fast_eval', side_effect=fast_plan),
               patch.object(orchestrator.subprocess, 'run', side_effect=command)):
+            args = ['flow', '--config', str(self.experiment / 'flow_config.json'),
+                    '--state', str(self.root / 'flow_state.json'), '--explore']
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(main(args), 0)
+            self.assertEqual(load(self.root / 'flow_state.json')['status'], 'exploration_complete')
+            self.assertFalse((self.experiment / 'audit_verdict.json').exists())
+            report = self.experiment / 'paper_report.md'
+            self.assertIn('子集估计', report.read_text())
+            report.write_text(report.read_text() + '补充分析')
             result = orchestrator.run(self.experiment / 'flow_config.json', self.root / 'flow_state.json')
+            self.assertIn('测量账本已审计', report.read_text())
+            self.assertIn('补充分析', report.read_text())
         self.assertEqual(result['status'], 'completed_subset_report')
         self.assertEqual(result['completed'], [s for s in orchestrator.STAGES if s != 'adaptation'])
         self.assertTrue(evaluate.called)
@@ -119,6 +130,37 @@ class GenericFlowTests(Fixture):
         self.assertFalse((self.experiment / 'diagnosis_history_context.json').exists())
         self.assertFalse((self.experiment / 'v1/diagnostics/diagnosis_history_context.json').exists())
         validate('diagnosis', load(self.experiment / 'v1/diagnostics/diagnosis.json'))
+
+    def test_archive_report_matches_scope_and_rejects_stale_diagnostics(self):
+        config = self.prepare()
+        self.populate(config)
+        paper_run.run_stage(self.config_path, 'diagnose')
+        out = self.root / 'archived.md'
+        args = ['report-md', '--experiment-dir', str(self.experiment), '--out', str(out)]
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main(args), 0)
+            self.assertEqual(out.read_text(), (self.experiment / 'paper_report.md').read_text())
+            out.write_text('authored')
+            self.assertEqual(main(args), 2)
+            self.assertEqual(out.read_text(), 'authored')
+            path = self.experiment / 'v1/eval_ledger.json'
+            ledger = load(path)
+            ledger['points'][0]['cycles'] += 1
+            save(path, ledger)
+            self.assertEqual(main(args[:-2]), 2)
+
+    def test_equal_counts_with_different_points_have_no_global_winner(self):
+        config = self.prepare(dict(off={}, v1={}, v2={}))
+        self.populate(config)
+        path = self.experiment / 'v2/eval_ledger.json'
+        ledger = load(path)
+        extra = next(p for p in self.initial['points'] if p['id'] not in ledger['launches'])
+        ledger['points'][0] = extra
+        ledger['launches'][0] = extra['id']
+        save(path, ledger)
+        result = paper_run.run_stage(self.config_path, 'finalize')
+        self.assertIsNone(result['best_variant'])
+        self.assertIn('不给出跨组排名', (self.experiment / 'paper_report.md').read_text())
 
     def test_history_diagnosis_is_explicitly_enabled(self):
         config = self.prepare()

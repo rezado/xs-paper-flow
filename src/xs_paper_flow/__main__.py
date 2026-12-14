@@ -74,7 +74,11 @@ def main(argv=None):
     p.add_argument('--config', type=Path, required=True)
     p.add_argument('--state', type=Path, required=True)
     p.add_argument('--approve-spec', action='store_true')
-    p = sub.add_parser('report-pack')
+    p.add_argument('--explore', action='store_true', help='完成探索后暂停，不执行最终验收')
+    p = sub.add_parser('report-md', help='用已有 GEM5 诊断离线生成 Markdown')
+    p.add_argument('--experiment-dir', type=Path, required=True)
+    p.add_argument('--out', type=Path)
+    p = sub.add_parser('report-pack', help='可选的 HTML 图表包')
     p.add_argument('--experiment-dir', type=Path, required=True)
     p.add_argument('--output-dir', type=Path, required=True)
     p.add_argument('--history-context', type=Path)
@@ -182,6 +186,9 @@ def main(argv=None):
             if not args.output:
                 parser.error('diagnose requires --output')
             result = diagnostics.diagnose(load(args.spec), load(args.dataset), load(args.baseline), load(args.ledger), args.output)
+        elif args.command == 'report-md':
+            from .paper_report import from_archive
+            result = from_archive(args.experiment_dir, args.out)
         elif args.command == 'report-pack':
             from .visual_pack import build_pack
             options = {}
@@ -191,7 +198,7 @@ def main(argv=None):
                 options['focus_points'] = args.focus
             result = build_pack(args.experiment_dir, args.output_dir, args.history_context, **options)
         elif args.command == 'flow':
-            result = orchestrator.run(args.config, args.state, args.approve_spec)
+            result = orchestrator.run(args.config, args.state, args.approve_spec, explore=args.explore)
         else:
             options = dict(history_context=args.history_context) if args.history_context else {}
             result = orchestrator.call_agent(args.role, args.context.read_text(), args.workspace, args.output, **options)

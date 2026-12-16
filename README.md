@@ -14,6 +14,8 @@ python3 -m pip install -e .
 
 ## 使用
 
+从本地论文库自动选题、批量建项并续跑 GEM5，使用 [`xs-batch`](docs/usage.md#从论文库批量探索)。检索 Crossref、按名单实施或做单参数消融，使用 [`xs-paper-flow scout`](docs/scout.md)。两者都可以先离线建项。
+
 ```bash
 xs-paper-flow start --paper papers/my-paper.pdf --title '优化研究' --id my-paper
 # RTL 任务加 --target rtl

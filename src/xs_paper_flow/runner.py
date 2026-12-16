@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import configparser
 import fcntl
 import json
@@ -313,6 +314,8 @@ print(json.dumps(dict(worker_pid=p.pid)))
 
 
 def remote_state(node, root, names):
+    if node not in NODES:
+        raise ValueError('Disallowed worker node')
     script = """import json,sys
 from pathlib import Path
 root=Path(sys.argv[1]); names=json.loads(sys.argv[2]); commands=[]
@@ -341,6 +344,27 @@ def point_job(ledger, name, out):
                 parameter_args=ledger['parameter_args'], output=str(out))
 
 
+@contextmanager
+def scheduler_lock():
+    """The kernel drops flock on process exit. Never unlink a shared lock inode."""
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    with (RUNTIME / 'scheduler.lock').open('a+') as lock:
+        # Batch workers have a wall-time budget and can queue behind another paper.
+        flags = 0 if os.environ.get('XS_BATCH_WORKER') else fcntl.LOCK_NB
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | flags)
+        except BlockingIOError as exc:
+            lock.seek(0)
+            raise BlockingIOError('scheduler busy ' + lock.read().strip()) from exc
+        lock.truncate(0)
+        json.dump(dict(host=os.uname().nodename, pid=os.getpid(), started=time.time()), lock)
+        lock.flush()
+        try:
+            yield
+        finally:
+            lock.truncate(0)
+
+
 def start_detached_points(ledger_path, names, nodes=NODES):
     """Admit a small variant cohort before another controller shares the pool.
 
@@ -350,9 +374,7 @@ def start_detached_points(ledger_path, names, nodes=NODES):
     """
     if not set(nodes) <= set(NODES):
         raise ValueError('Disallowed node')
-    RUNTIME.mkdir(parents=True, exist_ok=True)
-    with (RUNTIME / 'scheduler.lock').open('w') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with scheduler_lock():
         ledger = load(ledger_path)
         validate('eval_ledger', ledger)
         if len(names) != len(set(names)) or not set(names) <= set(ledger['population']):
@@ -391,9 +413,7 @@ def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=64, selected=None
     if not set(nodes) <= set(NODES):
         raise ValueError('Disallowed node (node033 and node035 are never permitted)')
     ledger_path = Path(ledger_path)
-    RUNTIME.mkdir(parents=True, exist_ok=True)
-    with (RUNTIME / 'scheduler.lock').open('w') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with scheduler_lock():
         ledger = load(ledger_path)
         check_population(dataset, ledger['identity']['profile_sha256'])
         queue = pending(ledger, tier)
@@ -404,6 +424,8 @@ def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=64, selected=None
         costs = {p['id']: p['seconds'] for p in dataset['points']}
         queue.sort(key=lambda name: (-costs[name], name))
         active = {p['id']: p['node'] for p in ledger['points'] if p['status'] == 'running'}
+        if not set(active.values()) <= set(NODES):
+            raise ValueError('Disallowed worker in ledger (node033 and node035 are never permitted)')
         local_root = RUNTIME / 'runs' / ledger['run_id']
         local_root.mkdir(parents=True, exist_ok=True)
         missing = {}

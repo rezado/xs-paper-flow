@@ -35,7 +35,7 @@ AGENT_SCHEMA = {
 }
 
 
-def call_agent(role, context, workspace, output, response_schema=None, history_context=None):
+def call_agent(role, context, workspace, output, response_schema=None, history_context=None, timeout=None):
     if role not in ROLES:
         raise ValueError('Unknown role')
     output = Path(output).resolve()
@@ -60,7 +60,7 @@ def call_agent(role, context, workspace, output, response_schema=None, history_c
                'workspace-write' if role in ('gem5_implementer', 'rtl_implementer') else 'read-only',
                '--output-schema', str(schema), '--output-last-message', str(output / 'response.json'), '-']
     with (output / 'events.log').open('w') as stream:
-        result = subprocess.run(command, input=prompt, text=True, stdout=stream,
+        result = subprocess.run(command, input=prompt, text=True, stdout=stream, timeout=timeout,
                                 stderr=subprocess.STDOUT,
                                 env=dict(os.environ, TMPDIR=str(RUNTIME), PYTHONDONTWRITEBYTECODE='1'))
     invocation = dict(command=command, returncode=result.returncode,
@@ -95,7 +95,7 @@ def check_stage(stage, workspace=ROOT):
         raise ValueError('Gate1/final stage must include an independent audit verdict')
 
 
-def run(config_path, state_path, approve_spec=False, *, explore=False):
+def run(config_path, state_path, approve_spec=False, *, explore=False, screen=False):
     config = load(config_path)
     workspace = ROOT / config.get('workspace', '.')
     names = [s['name'] for s in config['stages']]
@@ -118,6 +118,10 @@ def run(config_path, state_path, approve_spec=False, *, explore=False):
             if stage['name'] in state['completed']:
                 check_stage(stage, workspace)
                 continue
+            if screen and stage['name'] == 'evaluation':
+                state.update(status='screen_complete', current_stage=None)
+                save(state_path, state)
+                return state
             if explore and stage['name'] == 'audit_report':
                 state.update(status='exploration_complete', current_stage=None)
                 save(state_path, state)

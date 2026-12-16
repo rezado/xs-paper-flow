@@ -9,8 +9,12 @@ description = "Auditable GEM5 exploration and XiangShan RTL migration"
 requires-python = ">=3.11"
 dependencies = []
 
+[project.optional-dependencies]
+yaml = ["PyYAML"]
+
 [project.scripts]
 xs-paper-flow = "xs_paper_flow.__main__:main"
+xs-batch = "xs_paper_flow.batch:main"
 xs-hist = "xs_paper_flow.history_kb:main"
 
 [tool.setuptools.packages.find]

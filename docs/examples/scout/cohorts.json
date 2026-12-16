@@ -1,0 +1,5 @@
+[
+ {"mechanism":"SSBench","experiment":"experiments/ssbench-mdp-v2-perf-2026","variants":["hybrid_history_final","hybrid_distance_final","xs_1024_4way_final"],"counter":"system.cpu.ssbench_mdp.predictions"},
+ {"mechanism":"DRIPPER / MOKA","experiment":"experiments/dripper-hpca2025/full145","variants":["v1-pathfix","discard-pathfix"],"counter":"system.cpu.dcache.prefetcher.dripperCandidates"},
+ {"mechanism":"DRIPPER / MOKA","experiment":"experiments/dripper-hpca2025/bootstrap/full145","variants":["v2"],"counter":"system.cpu.dcache.prefetcher.dripperCandidates"}
+]

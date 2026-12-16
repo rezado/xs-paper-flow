@@ -1,0 +1,18 @@
+{
+  "experiment": "experiments/ssbench-mdp-v2-perf-2026",
+  "control": "xs_1024_4way_final",
+  "parameter": "system.cpu[0].ssbench_mdp.entries",
+  "values": [
+    512
+  ],
+  "counter": "system.cpu.ssbench_mdp.predictions",
+  "points": [
+    "gcc_s04/3001",
+    "gamess_triazolium/85938",
+    "h264ref_sss/19498",
+    "wrf/9169",
+    "perlbench_checkspam/5886",
+    "calculix/5756"
+  ],
+  "cost_note": "四路精确表按已有 256 项和 1024 项成本表推算，每项 133 bit。512 项约 68,096 bit，比 1024 项减少 68,096 bit（8.3125 KiB），相对原生 StoreSet 的 23,744 bit 仍多 44,352 bit。这里只比较预测表，不含训练、端口与布线。"
+}

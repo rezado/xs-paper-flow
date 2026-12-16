@@ -13,11 +13,15 @@ from .common import ROOT, load, save
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == 'scout':
+        from .scout import cli
+        return cli(argv[1:])
     if argv and argv[0] == 'history':
         from .history_kb import main as history_main
         return history_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
+    sub.add_parser('scout', help='论文检索、批量建项、GEM5 消融与成本评估')
     sub.add_parser('history', help='零仿真历史知识库；history --help 查看查询命令')
     p = sub.add_parser('init-db')
     p.add_argument('--db', type=Path, default=ROOT / 'data/performance.sqlite')

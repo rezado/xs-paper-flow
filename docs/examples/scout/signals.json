@@ -1,0 +1,11 @@
+{
+ "BertiGO":["system.cpu.dcache.prefetcher.berti.pfIssued","system.cpu.dcache.prefetcher.berti.pfUseful","system.cpu.dcache.demandMisses::total"],
+ "IP-CaT":["system.cpu.icache.pfOnlyFill","system.cpu.icache.pfMergedWithDemand","system.cpu.itb_walker_cache.demandMisses::total"],
+ "BTB-Ferret":["system.cpu.branchPred.btbMiss"],
+ "SBRB":["system.cpu.commit.branchMispredicts"],
+ "Tempranillo":["system.cpu.rename.fullRegistersEvents"],
+ "TRRIP":["system.l2_wrappers.slices0.inner_cache.demandMisses::cpu.inst","system.l2_wrappers.slices1.inner_cache.demandMisses::cpu.inst","system.l2_wrappers.slices2.inner_cache.demandMisses::cpu.inst","system.l2_wrappers.slices3.inner_cache.demandMisses::cpu.inst"],
+ "Athena":["system.l3.demandMisses::cpu.data"],
+ "HWL":["system.cpu.iew.iqFullEvents"],
+ "RUNLTS":["system.cpu.commit.branchMispredicts"]
+}

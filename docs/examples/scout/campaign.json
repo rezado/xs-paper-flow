@@ -1,0 +1,36 @@
+{
+  "survey": "experiments/scout-20261214/survey.md",
+  "reviews": "docs/examples/scout/reviews.json",
+  "queries": [
+    "instruction prefetching",
+    "memory dependence prediction",
+    "branch prediction",
+    "cache replacement"
+  ],
+  "since": "2025-01-01",
+  "until": "2026-12-14",
+  "baseline": "baselines/xsdev-3a4f35df5d/eval_ledger.json",
+  "cohorts": "docs/examples/scout/cohorts.json",
+  "screen": "docs/examples/scout/screen.json",
+  "implement_ids": [
+    "ipcat-ea854ff8",
+    "bertigo-ae5e8c3d"
+  ],
+  "review_sources": {
+    "ipcat-ea854ff8": [
+      "papers/scout-20261214/ipcat.txt"
+    ],
+    "bertigo-ae5e8c3d": [
+      "papers/scout-20261214/bertigo.txt",
+      "papers/scout-20261214/BertiGo.cc",
+      "papers/scout-20261214/BertiGo_parameters.h"
+    ]
+  },
+  "signals": "docs/examples/scout/signals.json",
+  "config_keys": [
+    "system.cpu.dcache.prefetcher.enable_berti",
+    "system.cpu.dcache.prefetcher.enable_sstride",
+    "system.cpu.dcache.prefetcher.enable_xsstream",
+    "system.cpu.icache.prefetcher"
+  ]
+}

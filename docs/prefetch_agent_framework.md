@@ -1,182 +1,127 @@
-# Prefetch Agent 框架说明
+# Prefetch Agent：从残余缺失到可复核候选
 
-## 一页摘要
+框架提供逐 PC 诊断、局部 trace、可执行 C++ 回放、Pattern Family 契约、AI 生成与修补、GEM5 导出及受控消融/留出评估，并可将性能与流量审阅结果反馈给下一轮生成。生成器编写新的 C++ 子预取器；框架不从固定预取算法库拼参数。离线通过只是 GEM5 筛选的必要条件，不能证明性能收益或 RTL 时序。
 
-`xs-paper-flow` 承载论文驱动的性能分析与实验闭环。它把论文输入、实验规格、Agent 任务、GEM5/RTL 阶段、性能诊断、证据审计和报告串起来。
+方法参考《Why Do Prefetchers Fail? Let Agents Answer》（arXiv:2608.13027v2）的 S1–S6。论文使用 ChampSim，本项目使用香山 GEM5，基线、窗口、地址流和统计口径不同；本功能不宣称复现论文的收益。
 
-本文所说的 Agent 框架对应论文《[Why Do Prefetchers Fail? Let Agents Answer](https://arxiv.org/abs/2608.13027)》中的自动化分析与探索方法。它不包含 MoP、s25 或 RTL Lite 预取器本体，也不声称逐阶段复现了论文系统。当前实现提供可审计的实验编排和计数器诊断，逐 PC trace 分析、可运行最小复现、pattern family 自动聚类、专用 sub-prefetcher 搜索以及 residual gate 仍需 Agent 和工程师按任务完成。
-
-## 概述与论文映射
-
-论文提出 performance-anomaly-driven 的闭环。对已部署的 prefetcher 先定位高影响 residual misses，再让 Agent 根据硬件日志、源码和切片 trace 解释问题。经 runnable minimal case 验证的原因被归并为 pattern family，随后为每类问题设计并单独验证 sub-prefetcher。通过 residual gating 集成新机制，并回到训练集继续分析。收敛后才在从未参与探索的 held-out traces 上评测。
-
-当前框架将这类闭环落到香山环境中的实验状态、规格、计数器、受控变体和审计报告上。下面的映射明确区分已实现和仍由使用者负责的环节。
-
-| 论文环节 | 当前框架对应能力 | 实现边界 |
+| 阶段 | 模块 / CLI | 必须保留的证据 |
 | --- | --- | --- |
-| S1 Performance Anomaly | `diagnostics.py` 计算点级性能贡献，选取正向和负向代表点，并读取可用的 GEM5 stats | 分析粒度主要是 benchmark/workload/point。当前流程不会生成论文所用的逐 demand、逐 PC residual miss 排名 |
-| S2 Per-PC Agent Analysis | `paper_analyst` 与 `perf_diagnostician` 可读任务规格和已有证据，给出假设与下一步实验 | Agent CLI 不会自动为每个 PC 建立隔离任务，也没有内建 sliced-trace reducer 或 runnable minimal case 门禁 |
-| S3 Pattern Classification | `paper_spec` 的假设、signals、stress points 和 guard points 可记录分析结论 | 框架不自动聚类诊断结果，也没有强制的 pattern-family contract |
-| S4 Sub-Prefetcher Design | `gem5_implementer` 或 `rtl_implementer` 可实现候选；`variants` 记录参数、配置变更和 observer counters | 候选生成由 Agent 任务驱动。框架没有论文中的 evolutionary code-generation 搜索器，也不自动证明单个 sub-prefetcher 覆盖某个 family |
-| S5 Routing and Integration | `gate1`、受控变体、observer 检查、OFF 等价与独立 audit 提供集成验证骨架 | residual gate 和跨引擎 non-interference 必须由预取器实现和实验本身证明。通用审计不会替某个硬件结构保证单调收益 |
-| S6 Held-out Evaluation | 用户可在数据集与任务规格中冻结训练、保护和最终评测范围 | GEM5 默认 29/55/145 是逐级扩大测量范围，不等于论文的 30 条训练 traces 与 11 条 held-out traces。当前代码不会自动阻止 Agent 读取用户误放入训练目录的 holdout 数据 |
+| S1 | `prefetch_evidence.diagnose` / `prefetch-agent diagnose` | 输入 SHA、逐 PC uncovered/late/evicted-unused/demand-merged、加权缺失率、独立 TEA/DIP 影响与原生 stats |
+| S2 | `slice`、`replay` | 保留交错 PC 和时间的局部切片、因果前缀训练/后缀打分、独立编译和隔离执行回执 |
+| S3 | `classify`、`check-families` | `pattern_families` schema、已通过 minimal case、目标 PC、覆盖估计、预算、保护点 |
+| S4 | `prefetch_search.search` / `search` | 每轮 prompt、AI 输出、源码 SHA、编译错误/回放分数、修补反馈和完整候选账本 |
+| S5 | `export`、`eval-plan`、`evaluate` | 同一导出接口、OFF/Lite/s25 对照、Leave-one-out、固定身份、实际终态与 DiffTest |
+| S6 | `prefetch_contracts`、`check-leakage` | 冻结 Train/Screen/Holdout、checkpoint 内容隔离、输入 SHA、Holdout 专用最终评估计划 |
 
-论文使用 ChampSim trace-driven simulation，训练集与 held-out 集分离。当前项目主要在香山 GEM5 上工作，也能使用 RTL 流程，窗口、模拟器、数据集和统计口径不同。论文的数值不能直接当作本地收益预期。若要做严格复现，需要单独准备与论文一致的 traces、划分、仿真器和评价协议。
+## 输入与冻结
 
-## 架构与目录结构
+先生成并冻结 `prefetch_split`：每点有 `id`、`partition`（`train` / `screen` / `holdout`）及 `checkpoint_sha256`。三类都必须非空，点 ID 不重复，同一 checkpoint 内容不能跨分区。Screen 参与筛选和保护，属于探索集。扩大 SPEC06 点集不自动构成 Holdout。
 
-| 路径 | 主要职责 |
-| --- | --- |
-| `src/xs_paper_flow/__main__.py` | `xs-paper-flow` 主 CLI，解析 `start`、`flow`、`paper-stage`、报告和 Agent 命令 |
-| `src/xs_paper_flow/paper_run.py` | 生成实验脚手架，冻结变体身份，驱动 GEM5 的 spec、freeze、gate1、evaluate、diagnose 和 finalize 阶段 |
-| `src/xs_paper_flow/orchestrator.py` | 保存阶段状态、执行阶段命令、校验证据，并按角色权限调用 Codex CLI |
-| `src/xs_paper_flow/diagnostics.py` | 根据账本计算性能变化和点级贡献，读取 cache、prefetcher、DRAM、TEA/DIP 计数器，并按需调用 xs-perf 报表工具 |
-| `src/xs_paper_flow/evaluation.py` | 运行 GEM5 分级漏斗，复用成功点，按测量结果推进、诊断或停止 |
-| `src/xs_paper_flow/runner.py` | 节点探测、资源准入、远端执行、运行账本和终态结果收集 |
-| `src/xs_paper_flow/auditor.py`、`schemas.py` | 独立核验测量身份、运行范围、功能等价、原始计数与结构化证据 |
-| `src/xs_paper_flow/batch.py`、`scout.py` | 从本地论文库或检索结果发现论文、建立队列并续跑批次 |
-| `prompts/ai_entrypoint.md` | 各角色共用的探索规则、证据纪律和交付边界 |
-| `docs/usage.md`、`docs/rtl_migration.md` | 完整 CLI 契约、环境变量和 RTL 专项流程 |
-
-`flow` 运行阶段命令，不会自行启动所有 Agent。使用者根据 `ai_task.md` 和阶段证据调用适合的角色，再把实现、诊断或复核结果交回实验流程。
-
-```mermaid
-flowchart TD
-    A[论文 PDF、URL 或优化想法] --> B[start / init-paper]
-    B --> C[experiment.json、paper_spec.json、flow_config.json、ai_task.md]
-    C --> D[按需调用 paper_analyst]
-    D --> E[实现候选与冻结测量身份]
-    E --> F[flow 阶段执行]
-    F --> G[Gate1、分级评测、诊断和独立审计]
-    G --> H[paper_report.md 与结构化回执]
-    G --> I[perf_diagnostician / implementer 复核并准备下一变体]
-    I --> E
-    H --> J[正式 CI 原件与人工验收]
-```
-
-## 核心工作流详解
-
-### 定位 residual 瓶颈
-
-实验首先需要固定 baseline、运行身份、目标 workload、权重和观察指标。`diagnostics.score()` 基于成功运行的账本生成 benchmark 和 workload 的性能贡献。`select_causal_points()` 从中选取回退最明显和收益最明显的点，减少后续分析范围。未测点保持未知，不会被补成零。
-
-### 读取 trace 与计数器
-
-当前原生诊断以 GEM5 `stats.txt`、`config.ini` 和运行账本为主。可提取 L1D/L2/L3 demand 与 overall misses、MPKI、miss latency、requestor 分类、MSHR 占用和阻塞、writeback/replacement、活动 prefetcher 的 `pfIssued`、`pfUseful`、`pfUnused`、`pfLate`，以及 DRAMSim3 row hit 和 latency。TEA 与 DIP 计数按各自分母单独呈现。
-
-当所需工具和原始文件都可用时，诊断会调用 xs-perf 的 weighted comparison、hotspot profile 和 DIP 工具并保存调用回执。缺少可用的 PC 级事件日志或 trace slicer 时，报告只能说明聚合计数和点级贡献，不能据此声称已经定位具体指令或证明某一因果机制。
-
-### 生成并组合候选策略
-
-Agent 根据诊断和论文机制提出可证伪假设，再由使用者或实现 Agent 把候选写入 `experiment.json` 的 `variants`。每个变体可以声明参数、合法配置差异和预期 observer counters。构建身份、源码 patch 和配置需保存在 `build_info`、manifest 与账本中。
-
-组合多个预取机制时，要在硬件实现中定义训练和 issue 的路由规则，并通过压力点、保护点和计数器验证候选是否只覆盖目标 residual。当前框架负责记录变体和核对测量，策略本身及组合正确性由设计实现负责。
-
-### 受控验证与收敛
-
-GEM5 流程先做 same-binary OFF baseline 和冻结基线等价性检查，再验证 Gate1。正式点使用 seed 1、20M warmup、20M ROI、DiffTest、mem-dedup、TEA 和 DIP。评估按 29、55、145 点逐级扩展，前两级是子集估计。成功点通过账本复用，已发射失败点不会静默重跑。
-
-分级结果可以触发继续评估，也可以因整体回退或收益与损失互相抵消而转入 diagnosis。`flow --explore` 在探索报告阶段暂停。Agent 可读取诊断并准备独立身份的新变体，再用同一实验规范继续。状态文件和锁用于恢复流程，但框架不会自动批准候选。`agent_auto_accept` 始终为 `false`。
-
-探索结束不等于正式验收。要宣称完整范围的收益，必须满足最终审计范围和目标仓库正式 CI 的证据要求。缺少终态、正确性或 CI 原件时，结论应保留为子集估计或待验收。
-
-## 环境依赖与快速上手
-
-### 环境依赖
-
-- Python 3.11 或更新版本。核心包只用 Python 标准库
-- 可选 YAML 输入需要 PyYAML。PDF 文本提取需要本机 `pdftotext`
-- 调用 `agent` 子命令需要已登录可运行的 Codex CLI
-- 真实 GEM5 实验还需要可访问的 GEM5/REF、构建工具、数据集、baseline ledger、checkpoint/profile 和获准计算节点
-- xs-perf、`warmup_fingerprint` 和仪表板工具按需只读复用。它们不属于 Python 包的强制依赖
-
-安装方式如下。
+`prefetch_inputs` 包含 split 的规范 JSON 摘要及逐次运行的 point、baseline、trace/stats/tea/dip 的绝对路径与 SHA、权重、实际退休指令数。可选数据明确用 null。诊断/切片/生成每次都校验分区和原始文件；变更输入必须建立新身份。权重由调用者按 workload 长度与切片 profile 归一，不能把采样 trace 的 miss 数当成完整 ROI 计数。
 
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install -e .
+python3 -m xs_paper_flow schema prefetch_split --output "$RUN/split.schema.json"
+python3 -m xs_paper_flow schema prefetch_inputs --output "$RUN/inputs.schema.json"
+python3 -m xs_paper_flow schema pattern_families --output "$RUN/families.schema.json"
+python3 -m xs_paper_flow validate prefetch_split "$RUN/split.json"
 ```
 
-源码运行可使用 `PYTHONPATH=src python3 -m xs_paper_flow`。框架默认把运行时临时文件放在 `~/.tmp/xs-paper-flow`，也可以用 `XS_RUNTIME_DIR` 覆盖。
+诊断的事件 CSV 列为 `tick,event,pc,vaddr,paddr,miss,late,source,secure,merged`。event 为 `demand` 或 `unused`；PC/地址允许十进制和 `0x`。GEM5 探针在 demand 命中/缺失回调中记录，默认路径为空时关闭。`late` 为需求合并进预取专有 MSHR，或探针观察到对应候选仍在 PFQ/翻译队列中；`merged` 为合并到已有 demand 的请求。unused 是未使用预取驱逐事件，只有随后观察到同一物理行的 demand miss 才归为 evicted-unused。它不等于已证明污染了另一条有用数据。
 
-### Quick Start
+TEA 使用 ST_L1/ST_LLC 位集并集，DIP 使用 Stall cycle_weight，分别列出、不相加。没有 PC 证据的项为 null。trace 只覆盖捕获窗口；排行不能外推为完整 ROI 可节省周期。队列迟到需另有队列事件证据，不能从无记录推定不存在。
 
-下面的命令只建立论文实验脚手架，不下载论文、不调用 Agent、不构建或启动仿真。
+## 逐 PC 诊断、切片与 Family
 
 ```bash
-export XS_RUNTIME_DIR="$HOME/.tmp/xs-paper-flow"
-mkdir -p "$XS_RUNTIME_DIR"
-python3 -m xs_paper_flow start \
-  --paper https://arxiv.org/pdf/2608.13027v2 \
-  --title 'Why Do Prefetchers Fail? Let Agents Answer' \
-  --id prefetch-agent-framework \
-  --goal '先盘点香山预取器的 residual misses，再选择可验证的小范围假设'
+python3 -m xs_paper_flow prefetch-agent diagnose \
+  --split "$RUN/split.json" --inputs "$RUN/inputs.json" --output "$RUN/anomalies.json"
+python3 -m xs_paper_flow prefetch-agent slice \
+  --split "$RUN/split.json" --inputs "$RUN/inputs.json" --anomalies "$RUN/anomalies.json" \
+  --top-k 24 --window 50000 --output "$RUN/slices"
+python3 -m xs_paper_flow prefetch-agent classify \
+  --split "$RUN/split.json" --inputs "$RUN/inputs.json" \
+  --cases "$RUN/slices/minimal_cases.json" --output "$RUN/pattern_families.json"
 ```
 
-命令会在 `experiments/prefetch-agent-framework/` 生成 `experiment.json`、`paper_spec.json`、`flow_config.json` 和 `ai_task.md`。URL 作为论文来源记录。使用者需要先核对论文内容，补齐机制、候选和本地环境。
+切片保留邻近 PC、原始时间间隔和访问顺序，补充 line、per-PC delta、page；不把一个 PC 的访问人为压缩成连续周期。内置最小诊断器先在前缀学习，再在后半段检验 constant delta、delta transition、alternating delta 的下一条不同行预测。只有足够样本和后缀预测准确率通过门槛才进入 Family；未解释的 PC 保留在异常表。`prefetch-agent analyze` 可让 AI 为这些切片提出词表以外的新因果模式并编写有界可执行预测器；只有隔离回放在目标 PC 上取得真实覆盖、准确率和及时性证据后，才可经 `classify` 形成新 Family。不能把描述或编译成功当作验证。`coverage_upper_bound` 是局部因果规律的覆盖估计，不是严格 Oracle 上界或 GEM5 速度预测。可扩充新的可证伪诊断器，但不能直接填写“passed”代替运行证据。
 
-结构化模板可以离线检查。
+Family 校验还要求未改动的切片、对应的目标 PC、≤8 KiB 单引擎预算与探索集保护点。结构 schema 可独立使用；带证据校验用 `check-families`。
+
+内置模式未解释的残余可以继续交给 AI；使用输出的新 minimal case 清单重新分类，再进入 S4。
 
 ```bash
-python3 -m xs_paper_flow validate paper_spec \
-  experiments/prefetch-agent-framework/paper_spec.json
+python3 -m xs_paper_flow prefetch-agent analyze \
+  --split "$RUN/split.json" --inputs "$RUN/inputs.json" \
+  --cases "$RUN/slices/minimal_cases.json" --count 3 --rounds 2 --output "$RUN/pc-analysis"
 ```
 
-需要 Agent 阅读任务书时，可按角色显式调用。`paper_analyst`、`perf_diagnostician` 和 `independent_auditor` 使用只读权限。实现角色使用指定 workspace 的写权限。
+## AI 生成与独立回放
+
+依赖 Python 3.11、`g++`、`clang++`（状态契约 AST 检查）、`bubblewrap`（`bwrap`）、已配置的 Codex CLI。候选接口在包内 `prefetch_assets/subprefetcher.hh`：纯 C++17、固定大小整数/表、`access(Access, Prediction*, capacity)`，地址单位为 64 B cache line。输入仅当前/历史 PC、地址、周期、miss/late，不包含数据值、未来地址、程序名称或评分标签。
 
 ```bash
-python3 -m xs_paper_flow agent paper_analyst \
-  --context experiments/prefetch-agent-framework/ai_task.md \
-  --workspace "$PWD" \
-  --output "$HOME/.tmp/xs-paper-flow/agents/prefetch-agent-framework"
+python3 -m xs_paper_flow prefetch-agent search \
+  --split "$RUN/split.json" --inputs "$RUN/inputs.json" \
+  --families "$RUN/pattern_families.json" --cases "$RUN/slices/minimal_cases.json" \
+  --count 6 --rounds 2 --output "$RUN/search"
 ```
 
-完成实现、验证并准备好 `worktree`、`dataset`、`baseline_ledger` 和成功的 `build_info` 后，才启动 GEM5 探索流程。
+每个 family 轮流分配生成任务；prompt 包含已批准切片样本、预算、已有机制与上一轮失败反馈。AI 返回新实现与状态布局、端口和延迟说明。编译/运行失败或分数不足会反馈给下一轮；所有尝试保留在 `candidates.json`，离线通过不会自动被认定为最终性能胜者。输出目录必须新建，避免覆盖旧证据。
+
+候选只允许有限标准头文件，禁止动态分配、外部状态、IO 和系统调用；编译器用 `sizeof(Predictor)` 检查预算，包含标签、计数和 C++ padding；Clang AST 检查拒绝对象外存储和指针/引用状态。运行使用独立网络/文件系统 namespace，CPU、内存、文件大小和墙钟都有上限，并启用 undefined/bounds sanitizer，拒绝越界与有符号溢出。生成器被要求禁用工具、只读给定证据；仍应审查生成源码的因果性、隐藏状态和端口假设。
+
+回放器只向候选流式暴露当前访问；使用有限 direct-mapped 预取驻留模型、固定填充延迟和发射端口，重复抑制有限。只对基线 residual miss 上的首次及时使用计 coverage/useful；baseline hit 不获覆盖积分。分别报告 issued、useful、late、unused、port drops、coverage、accuracy、timeliness、state bytes，另外独立记录目标 PC 的 misses/useful/late/coverage。邻近 PC 的收益不能冒充目标 Family 已得到修复。驻留模型不模拟完整需求缓存、GEM5 baseline 的全部内部缓冲、TLB、MSHR 争用和 IPC；因此只作筛选。
 
 ```bash
-python3 -m xs_paper_flow flow \
-  --config experiments/prefetch-agent-framework/flow_config.json \
-  --state experiments/prefetch-agent-framework/flow_state.json \
-  --explore
+python3 -m xs_paper_flow prefetch-agent replay --header "$RUN/candidate.hh" \
+  --cases "$RUN/slices/minimal_cases.json" --budget 4096 --latency 82 --entries 512 \
+  --output "$RUN/replay"
 ```
 
-常用命令与参数如下。
+当前 GEM5 槽位默认限制同页目标、每周期至多一个训练访问及一个子引擎输出；基线忽略的普通 demand hit 也可触发新引擎，uncovered 指基线没有生成预取，并不要求当前 demand miss。回放使用相同同页/周期约束。`search` / `analyze` / `screen` / `replay` 的 `--cross-page` 可启用跨页探索。回放计入 64-cycle 翻译延迟和 8 项在途上限，结果记录模型参数；GEM5 对应 `residual_cross_page=True`，仅复用已有 timing PTB 和有限翻译队列，基线翻译优先且每周期至多一条 residual 翻译，禁止 functional TLB。离线翻译模型只作筛选，真实 TLB miss、PTW、DRAM 代价由 GEM5 决定。端口或状态预算不符的生成结果被淘汰。
 
-| 命令 | 作用 |
-| --- | --- |
-| `xs-paper-flow start` | 以最少输入建立论文任务书和实验模板 |
-| `xs-paper-flow init-paper` | 从配置文件创建实验目录，不生成自然语言任务书 |
-| `xs-paper-flow agent <role>` | 显式调用一个具名 Agent，输出 prompt、事件日志和结构化回执 |
-| `xs-paper-flow paper-stage --experiment <file> <stage>` | 单步执行 `spec`、`prior`、`freeze`、`gate1`、`evaluate`、`diagnose`、`adapt` 或 `finalize` |
-| `xs-paper-flow flow --config <file> --state <file>` | 顺序执行并按状态恢复阶段 |
-| `xs-paper-flow report-md --experiment-dir <dir>` | 使用现有诊断离线生成 Markdown 报告 |
-| `xs-batch discover` / `xs-batch resume` | 建立或续跑论文批次 |
+可以用 `screen` 在同一冻结 split 的新一轮探索输入上复算已有生成源码，保留父账本、原输入身份与旧失败状态，避免基础设施修复后重新生成同一代码。默认离线晋级阈值为整体与目标 PC 覆盖均超过 0.1%、accuracy 至少 20%、timeliness 至少 50%；目标 Family 还须至少 8 次及时使用且覆盖至少 1%。这些门槛只决定是否值得测 GEM5。
 
-主要产物包括 `ai_task.md`、冻结规格、变体 manifest、运行账本、Gate1 与分级审计回执、`diagnostics/` 目录和 `paper_report.md`。`--explore` 生成探索结论后暂停，不代表 full sign-off。
+## GEM5 集成与受控评估
 
-### 配置说明
+`export` 只接受未修改的离线通过者，生成最多四个独立引擎与注册头文件，挂在 GEM5 `src/mem/cache/prefetch/residual/`。GEM5 适配器需另行编译；框架导出不会自动证明接口以外的时序或硬件合理性。
 
-正式流程优先使用 `experiment.json` 中的明确配置，其次读取进程环境变量，再读取仓库根目录的本地 `env.json`。`env.json` 已由 Git 忽略，不应提交。
+```bash
+python3 -m xs_paper_flow prefetch-agent export --ledger "$RUN/search/candidates.json" \
+  --selected candidate-0-r0 candidate-1-r1 --gem5 "$GEM5_WORKTREE" --output "$RUN/export.json"
+python3 -m xs_paper_flow prefetch-agent eval-plan --ledger "$RUN/search/candidates.json" \
+  --selected candidate-0-r0 candidate-1-r1 --baselines "$RUN/baselines.json" \
+  --split "$RUN/split.json" --partition explore --points mcf/12886 milc/5841 \
+  --output "$RUN/eval-plan.json"
+python3 -m xs_paper_flow prefetch-agent evaluate --plan "$RUN/eval-plan.json" \
+  --split "$RUN/split.json" --checkpoints "$RUN/checkpoints.json" --identity "$RUN/identity.json" \
+  --nodes node032 node034 --jobs 24 --output "$RUN/evaluation"
+```
 
-| 环境变量 | 用途 |
-| --- | --- |
-| `XS_WORK_ROOT` | GEM5 与外部工具工作目录 |
-| `XS_RUNTIME_DIR` | 锁、临时文件和工具运行时输出，默认 `~/.tmp/xs-paper-flow` |
-| `XS_DATASET` | 冻结评测点与权重的数据集 |
-| `XS_BASELINE_LEDGER` | 初始 baseline 账本 |
-| `XS_CHECKPOINT_ARCHIVE` | checkpoint/profile archive |
-| `XS_SOURCE_DB` | 旧性能数据库的只读源，默认 `~/.tmp/xs-paper-flow/source-performance.sqlite` |
+`baselines.json` 明确给出 `off`、`lite`、`s25` 三组参数数组。计划自动包含全组合及对 Lite/s25 的逐引擎 Leave-one-out，保持 seed=1、20M warmup + 20M ROI、DiffTest。`identity.json` 使用原生 worker 的 binary/ref/config_script 路径和 SHA 及 restorer SHA；checkpoint 清单每项含 id、checkpoint、checkpoint_sha256、archive，archive 用于 SPEC06/17 各自 restorer。不能通过更换分区或二进制续跑同一目录。
 
-相对路径按配置说明解析。大型实验结果属于实验档案，短期运行时文件使用 `XS_RUNTIME_DIR`。
+执行器按完成任务动态补位并重新探测节点，拒绝 node033/node035，按 CPU、内存与已有 GEM5 数量准入；每节点默认上限 24，可在大核获准节点显式指定 `--node-jobs 32`（最大 32），仍需通过 CPU/内存检查；重用并重新审核终态成功的同身份输出，不会静默重跑已有 launch。控制进程中断后，`--adopt-running` 会校验冻结身份并等待仍在运行的 worker；不会重复发射。远端源码、二进制及依赖必须已同步、SHA 一致、在相同路径可见。跨不共享文件系统时，从计算侧共享任务目录启动执行器，再将结果同步归档。
 
-## 使用边界与注意事项
+GEM5 队列准入再计一拍，有限 PFQ CAM 与每周期一条 residual 插入端口不免费；预测随缓冲推迟时，实际等待只会更多。GEM5 residual_mask 默认为 0，不分配候选状态、不安排新事件；观察探针默认空路径。开启后训练与基线不互相改写；预测随原生 ROB 顺序训练项传递。基线已生成候选或缓冲仍有请求则抑制新引擎；新请求采用低优先级、有限队列查重、空余容量、真实 cache issue/usefulness 反馈节流。Cache/MSHR 冗余由正常 issue 路径处理，不为新引擎假设免费额外早查端口。共享缓存/带宽仍可能造成干扰，必须通过实测、保护点和消融证实净贡献。默认 OFF 等价性要用最终二进制和冻结基线的真实周期/统计验证。
 
-- 当前 `runner` 允许的主节点为 node029–node032、node034、node036–node042。node033 和 node035 会被代码拒绝。集群策略允许的备用节点 node003–node009 与 node020–node028 尚未加入此 CLI 的 allow-list
-- 远端准入会先检查 CPU、可用内存和 GEM5 槽位。调度前仍须按当前集群状态控制 `jobs`，不得将仿真直接发往未检查的节点
-- 29/55 点结果是筛查估计，不能替代 145 点完整范围或正式 CI。训练点和最终 holdout 必须在实验前明确冻结
-- 通用框架没有论文 S1/S2 所需的逐 demand/PC 事件采集、trace slicing 和最小复现执行器。新增这类能力应先定义输入输出契约，再接入诊断 Agent
-- 框架保存候选、状态和审计回执，但不会自动证明残余门控的硬件正确性、跨机制无干扰或 PPA 成本
-- 若切换到 RTL，应使用 `start --target rtl` 并遵守 `docs/rtl_migration.md` 的身份、功能和成本证据规则。GEM5 的固定窗口和同二进制比较方式不直接套用于 RTL
+评估终态可直接变为下一轮生成的反馈：
 
-后续扩展可先补充逐 PC residual event adapter 和可重现 trace slice，再增加强制 runnable-minimal-case 契约、pattern-family 规格、holdout 泄漏检查，以及针对 composite residual gate 的独立 non-interference 验证。以上均为扩展建议，当前流程不会假定它们已实现。
+```bash
+python3 -m xs_paper_flow prefetch-agent review --plan "$RUN/eval-plan.json" \
+  --split "$RUN/split.json" --profile "$RUN/profile.json" --evaluation "$RUN/evaluation" \
+  --output "$RUN/simulator-feedback.json"
+python3 -m xs_paper_flow prefetch-agent search \
+  --split "$RUN/split.json" --inputs "$RUN/inputs.json" \
+  --families "$RUN/pattern_families.json" --cases "$RUN/slices/minimal_cases.json" \
+  --feedback "$RUN/simulator-feedback.json" --count 4 --rounds 2 --output "$RUN/search-next"
+```
+
+`review` 复查实际 launch 身份和原生终态，复用现有加权 CPI 计分器，输出逐程序/逐点性能、DRAM B/I、源激活与 Leave-one-out 边际；未跑满的比较明确为 pending。子集结果标为 subset proxy。正收益只建议晋级，不自动签核。生成器拒绝 Holdout 或其他 split 的性能反馈。SPEC06 原生 profile 可直接使用；其他套件可在 profile 项中明确 benchmark/suite。
+
+## Holdout 与交付边界
+
+`eval-plan --partition holdout` 只接受冻结 Holdout 点，诊断/切片/分类/生成均拒绝 Holdout。`check-leakage` 另外扫描探索目录的已知 Holdout 文件内容哈希（含改名文件和符号链接）；保护清单含 point/sha256，不读取待评 Holdout 的访问内容。最终方案冻结后测一次 Holdout，不能用结果回流调参后仍称该集合为 Holdout。
+
+该隔离以冻结输入清单和文件内容为信任边界，不能阻止用户手动提供伪造来源，也不声称对拥有整个 home 权限的任意外部工具提供强制访问控制。
+
+最终报告应保留全部候选、失败原因、终态数/总数、分源计数、DRAM 字节/退休指令与 GB/s、消融及独立 xs-perf 复算。探索子集/离线覆盖不能替代 SPEC06 145 点、Holdout 或 RTL PPA。通用论文流程与 Agent 角色仍见 `README.md`、`docs/usage.md`。

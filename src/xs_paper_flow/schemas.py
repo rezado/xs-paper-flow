@@ -258,7 +258,65 @@ class RtlRound:
     agent_auto_accept: Literal[False]
 
 
-CONTRACTS = {'rtl_plan': RtlPlan, 'rtl_round': RtlRound,
+@dataclass(frozen=True)
+class SplitPoint:
+    id: str
+    partition: Literal['train', 'screen', 'holdout']
+    checkpoint_sha256: str
+
+
+@dataclass(frozen=True)
+class PrefetchSplit:
+    schema_version: Literal[1]
+    points: list[SplitPoint]
+
+
+@dataclass(frozen=True)
+class TraceRun:
+    point: str
+    baseline: str
+    trace: str
+    trace_sha256: str
+    stats: str | None
+    stats_sha256: str | None
+    tea: str | None
+    tea_sha256: str | None
+    dip: str | None
+    dip_sha256: str | None
+    weight: float
+    instructions: int
+
+
+@dataclass(frozen=True)
+class PrefetchInputs:
+    schema_version: Literal[1]
+    split_sha256: str
+    runs: list[TraceRun]
+
+
+@dataclass(frozen=True)
+class PatternFamily:
+    id: str
+    mechanism: str
+    targets: list[str]
+    description: str
+    coverage_upper_bound: float
+    hardware_budget_bytes: int
+    guard_points: list[str]
+    evidence: list[str]
+
+
+@dataclass(frozen=True)
+class PatternFamilies:
+    schema_version: Literal[1]
+    split_sha256: str
+    inputs_sha256: str
+    minimal_cases_sha256: str
+    families: list[PatternFamily]
+
+
+CONTRACTS = {'pattern_families': PatternFamilies, 'prefetch_split': PrefetchSplit,
+             'prefetch_inputs': PrefetchInputs, 'rtl_plan': RtlPlan, 'rtl_round': RtlRound,
              'paper_spec': PaperSpec, 'impl_manifest': ImplManifest,
              'eval_ledger': EvalLedger, 'diagnosis': Diagnosis, 'audit_verdict': AuditVerdict}
 
@@ -303,6 +361,13 @@ def validate_type(value, kind, location='$'):
 
 def validate(name, value):
     validate_type(value, CONTRACTS[name])
+    if name == 'prefetch_split':
+        from .prefetch_contracts import split_points
+        split_points(value)
+    if name == 'pattern_families':
+        if not value['families'] or any(not 0 <= f['coverage_upper_bound'] <= 1
+                or not 0 < f['hardware_budget_bytes'] <= 8192 for f in value['families']):
+            raise ValueError('Require families with valid coverage and hardware budgets')
     if name == 'eval_ledger':
         ids = [p['id'] for p in value['points']]
         population = value['population']

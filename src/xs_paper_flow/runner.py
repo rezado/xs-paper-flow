@@ -47,6 +47,7 @@ for p in Path('/proc').glob('[0-9]*'):
   argv=command.split(chr(0))
   if 'xs_paper_flow.runner' in argv and 'worker' in argv and task_root in command: workers.append(int(p.name))
   is_gem5=comm.startswith('gem5.') or (argv and Path(argv[0]).name.startswith('gem5.'))
+  if argv and Path(argv[0]).parent==Path(task_root)/'bin' and Path(argv[0]).suffix in ('.opt','.fast','.debug'): is_gem5=True
   if not is_gem5:
    try: is_gem5=Path(p/'exe').resolve().name.startswith('gem5.')
    except OSError: is_gem5=False
@@ -192,14 +193,17 @@ def worker(job):
         if os.uname().nodename.split('.')[0] not in NODES:
             raise ValueError('Worker must execute on an explicitly permitted compute node')
         identity = job['identity']
+        archive = Path(job.get('archive', ARCHIVE))
         for path_key, hash_key in [('binary', 'binary_sha256'), ('ref', 'ref_sha256'),
                                     ('config_script', 'config_script_sha256')]:
             if sha256(identity[path_key]) != identity[hash_key]:
                 raise ValueError('Worker identity mismatch: ' + path_key)
-        if sha256(ARCHIVE / 'gcpt/gcpt.bin') != identity['restorer_sha256']:
+        if sha256(archive / 'gcpt/gcpt.bin') != identity['restorer_sha256']:
             raise ValueError('Worker restorer identity mismatch')
         checkpoint = job['checkpoint']
         checkpoint_hash = sha256(checkpoint)
+        if job.get('checkpoint_sha256') and checkpoint_hash != job['checkpoint_sha256']:
+            raise ValueError('Worker checkpoint identity mismatch')
         m5out = out / 'm5out'
         (m5out / 'dramsim3').mkdir(parents=True, exist_ok=True)
         driver = out / 'driver.py'
@@ -208,7 +212,7 @@ def worker(job):
                           + f'runpy.run_path({identity["config_script"]!r}, run_name="__m5_main__")\n')
         command = [identity['binary'], '--outdir=' + str(m5out), str(driver),
                    '--generic-rv-cpt=' + checkpoint, '--difftest-ref-so=' + identity['ref'],
-                   '--gcpt-restorer=' + str(ARCHIVE / 'gcpt/gcpt.bin'),
+                   '--gcpt-restorer=' + str(archive / 'gcpt/gcpt.bin'),
                    '--enable-difftest', '--enable-mem-dedup', '--enable-tea', '--enable-dip',
                    '--warmup-insts-no-switch=20000000', '--maxinsts=40000000', *job['parameter_args']]
         save(out / 'launch.json', dict(command=command, job=job, started_at=time.time(),
@@ -276,11 +280,13 @@ def revalidate(out):
     if record != old:
         history = out / 'classification_history' / digest(old)[:16]
         history.mkdir(parents=True, exist_ok=True)
-        for name in ('result.json', 'closure.json'):
-            shutil.copy2(out / name, history / name)
+        shutil.copy2(out / 'result.json', history / 'result.json')
+        if (out / 'closure.json').exists():
+            shutil.copy2(out / 'closure.json', history / 'closure.json')
         save(out / 'reclassification.json', dict(previous_result_sha256=sha256(history / 'result.json'),
              raw_artifacts_unchanged=True, gem5_rerun=False, classifier_sha256=sha256(Path(__file__))))
         save(out / 'result.json', record)
+    if not (out / 'closure.json').exists() or load(out / 'closure.json') != closure:
         save(out / 'closure.json', closure)
     return record
 

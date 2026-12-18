@@ -59,3 +59,7 @@ mkdir -p "$HOME/.tmp/xs-paper-flow-tests"
 TMPDIR="$HOME/.tmp/xs-paper-flow-tests" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src \
   python3 -m unittest discover -s tests -v
 ```
+
+### Residual Prefetch Agent
+
+`python3 -m xs_paper_flow prefetch-agent --help` 提供逐 PC residual 诊断、保留交错时序的 trace 切片、独立 C++ sandbox 回放、Pattern Family 校验、AI 新子预取器生成/修补、GEM5 导出及 OFF/Lite/s25 对照与 Leave-one-out 执行。Train/Screen/Holdout 用 checkpoint SHA 冻结并校验；离线通过仅允许晋级实测。输入、接口、硬件约束、完整 CLI 和证据边界见 [Prefetch Agent 框架说明](docs/prefetch_agent_framework.md)。

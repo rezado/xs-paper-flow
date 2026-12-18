@@ -21,4 +21,4 @@ xs-hist = "xs_paper_flow.history_kb:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-xs_paper_flow = ["web_assets/*"]
+xs_paper_flow = ["web_assets/*", "prefetch_assets/*"]

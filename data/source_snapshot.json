@@ -1,5 +1,5 @@
 {
-  "source": "/nfs/home/wujiabin/.tmp/agent-memory-20261127/performance.sqlite",
+  "source": "XS_SOURCE_DB (local path omitted)",
   "source_sha256": "97fe69c126fb38dfca4cdd57ecf00733d5040933e48bf35226b58eaa8379385f",
   "copied_sha256": "ed2668193502daf2444f1c49009fc25a1af0905c18c3141259384430eff40a7a",
   "table_counts": {

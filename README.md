@@ -42,6 +42,8 @@ xs-paper-flow report-pack --experiment-dir experiments/my-paper --output-dir rep
 
 角色调用共享一份通用 prompt，职责与权限按任务区分；不要求多 agent。任务书只保存本实验输入与命令，具体字段和执行契约按需查 [运行说明](docs/usage.md)、[RTL 指南](docs/rtl_migration.md)。
 
+面向论文《Why Do Prefetchers Fail? Let Agents Answer》的 Agent 框架定位、论文映射、架构和 prefetch 工作流说明见[专项文档](docs/prefetch_agent_framework.md)。
+
 原始证据只读，未知项保留 null，`agent_auto_accept=false`。遵循当前授权、资源和节点限制；禁止向 node033/node035 调度仿真。GEM5 29/55点为子集估计，固定测量口径不套给 RTL。正确性、性能、覆盖与物理成本分别判断。
 
 ## 可选资料与工具

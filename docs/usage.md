@@ -134,6 +134,7 @@ AI 读完论文并实现后，填写实际参数、合法的 INI 配置差异与
 ```bash
 export XS_WORK_ROOT=/path/to/projects
 export XS_RUNTIME_DIR="$HOME/.tmp/xs-paper-flow"
+export XS_SOURCE_DB="$HOME/.tmp/xs-paper-flow/source-performance.sqlite"
 export XS_DATASET=/path/to/dataset.json
 export XS_BASELINE_LEDGER=/path/to/baseline/eval_ledger.json
 export XS_CHECKPOINT_ARCHIVE=/path/to/checkpoint-profile-archive
@@ -151,7 +152,7 @@ export XS_CHECKPOINT_ARCHIVE=/path/to/checkpoint-profile-archive
 }
 ```
 
-优先级：experiment.json 显式字段 → 进程环境变量 → env.json。XS_WORK_ROOT 默认仓库父目录；XS_RUNTIME_DIR 默认 `~/.tmp/xs-paper-flow`；checkpoint archive 保留共享规范 profile 路径作为环境回退。外部工程从工作根推导，Dashboard 可用 XS_DASHBOARD_ROOT、XS_DASHBOARD_RUNTIME 单独指定。临时分析尊重 TMPDIR。
+优先级：experiment.json 显式字段 → 进程环境变量 → env.json。XS_WORK_ROOT 默认仓库父目录；XS_RUNTIME_DIR 默认 `~/.tmp/xs-paper-flow`；XS_SOURCE_DB 默认 `~/.tmp/xs-paper-flow/source-performance.sqlite`，用于旧数据库只读源的复制与审计；checkpoint archive 保留共享规范 profile 路径作为环境回退。外部工程从工作根推导，Dashboard 可用 XS_DASHBOARD_ROOT、XS_DASHBOARD_RUNTIME 单独指定。临时分析尊重 TMPDIR。
 
 AI 可以在 experiment.json 后补 `worktree`、`build_info`、`dataset`、`baseline_ledger`，也可设置 XS_WORKTREE、XS_BUILD_INFO。所有相对路径以工具仓库根为基准；脚手架以相对路径保存仓库内位置，flow 使用 python3 参数数组执行命令。
 

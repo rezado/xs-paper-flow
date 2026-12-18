@@ -13,12 +13,9 @@ from .common import PERF, RUNTIME, fast_eval_imports, load, save, sha256
 from .schemas import validate
 
 TOOLS = {
-    'identity': '01_audit/audit_identity.py',
     'compare': '02_triage/compare_weighted_csv.py',
     'profile': '03_hotspots/profile_report.py',
     'dip': '03_hotspots/analyze_dip.py',
-    'pc': '03_hotspots/pc_software_context.py',
-    'prefetch': '04_diagnostics/gem5_prefetch/analyze.py',
     'report': '05_reporting/build_insight_report.py',
 }
 

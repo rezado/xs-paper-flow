@@ -27,7 +27,9 @@ DB_TOOLS = WORK / 'XiangShan-Dashboard-wt-diff-db/internal/data_import'
 FAST_EVAL = WORK / 'warmup_fingerprint/src'
 ARCHIVE = ROOT / Path(environment().get('XS_CHECKPOINT_ARCHIVE',
     '/nfs/home/share/checkpoints_profiles/spec06_gcc16_rva23_novec_260820')).expanduser()
-SOURCE_DB = Path.home() / '.tmp/agent-memory-20261127/performance.sqlite'
+_source_db_path = Path(environment().get(
+    'XS_SOURCE_DB', Path.home() / '.tmp/xs-paper-flow/source-performance.sqlite')).expanduser()
+SOURCE_DB = (_source_db_path if _source_db_path.is_absolute() else ROOT / _source_db_path).resolve()
 INT_BENCHMARKS = {'perlbench', 'bzip2', 'gcc', 'mcf', 'gobmk', 'hmmer', 'sjeng',
                   'libquantum', 'h264ref', 'omnetpp', 'astar', 'xalancbmk'}
 

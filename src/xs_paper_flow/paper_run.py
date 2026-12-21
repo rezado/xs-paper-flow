@@ -358,9 +358,10 @@ def diagnose(config):
     if config.get('use_history_db') is True:
         save(experiment / 'diagnosis_history_context.json', dict(variants=contexts, agent_auto_accept=False))
     save(experiment / 'report_context.json', dict(suite_name=dataset.get('suite_name', 'Benchmark suite')))
+    reviews = {v: load(experiment / v / 'diagnostics/mechanism_review.json') for v in results}
     paper_report.write_report(experiment / 'paper_report.md',
         paper_report.markdown(dict(config, suite_name=dataset.get('suite_name', 'Benchmark suite')),
-                              spec, results, len(baseline['population']), plans))
+                              spec, results, len(baseline['population']), plans, reviews=reviews))
     return results
 
 
@@ -376,10 +377,11 @@ def adapt(config):
 def finalize(config):
     experiment = Path(config['experiment_dir'])
     dataset = load(config['dataset'])
+    spec = load(experiment / 'paper_spec.json')
     ledgers = {v: validate('eval_ledger', load(_paths(config, v)[1])) for v in config['variants']}
     impls = {v: validate('impl_manifest', load(_paths(config, v)[2])) for v in config['variants']}
     base = config['baseline_variant']
-    variants, audits, results = {}, {}, {}
+    variants, audits, results, reviews = {}, {}, {}, {}
     for variant, ledger in ledgers.items():
         folder, _, _ = _paths(config, variant)
         names = [p['id'] for p in ledger['points'] if p['status'] == 'success']
@@ -393,6 +395,10 @@ def finalize(config):
         verdict = auditor.audit(ledgers[base], scoped_ledger, dataset, names,
             settings.get('declared_config_changes', []), impls[base], impls[variant],
             expected_ini_diff=settings.get('expected_ini_diff'))
+        if variant != base and verdict['passed']:
+            reviews[variant], _ = diagnostics.mechanism_review(
+                rows, spec['expected_signals'], ledgers[base], ledger, folder / 'diagnostics')
+            verdict['evidence'].append(str(folder / 'diagnostics/mechanism_review.json'))
         save(folder / 'audit_verdict.json', verdict)
         audits[variant] = verdict
         funnel = folder / 'funnel/funnel.json'
@@ -405,6 +411,9 @@ def finalize(config):
             tiers=load(funnel)['tiers'] if funnel.exists() else [],
             allocated_single_core_hours=sum(p['wall_seconds'] for p in ledger['points']) / 3600
                 if all(p['wall_seconds'] is not None for p in ledger['points']) else None)
+        if variant in reviews:
+            variants[variant]['mechanism_status'] = reviews[variant]['status']
+            variants[variant]['next_experiment'] = reviews[variant]['next_experiment']
     transitions = []
     ordered = [base, *[v for v in ledgers if v != base]]
     for a, b in combinations(ordered, 2):
@@ -427,14 +436,16 @@ def finalize(config):
     verdict = dict(schema_version=1, paper_id=config['paper_id'], baseline_run_id=ledgers[base]['run_id'],
         candidate_run_id=ledgers[ordered[-1]]['run_id'], passed=all(a['passed'] for a in audits.values()),
         full_signoff=False, checks={v: a['passed'] for v, a in audits.items()},
-        evidence=[str(_paths(config, v)[0] / 'audit_verdict.json') for v in ledgers],
+        evidence=[str(_paths(config, v)[0] / 'audit_verdict.json') for v in ledgers] +
+                 [str(experiment / v / 'diagnostics/mechanism_review.json') for v in reviews],
         errors=[v + ': ' + e for v, a in audits.items() for e in a['errors']], agent_auto_accept=False)
     save(experiment / 'audit_verdict.json', validate('audit_verdict', verdict))
     if not verdict['passed']:
         raise ValueError('Final audit failed: ' + str(verdict['errors']))
     paper_report.write_report(experiment / 'paper_report.md', paper_report.markdown(
-        dict(config, suite_name=dataset.get('suite_name', 'Benchmark suite')), load(experiment / 'paper_spec.json'),
-        results, len(ledgers[base]['population']), {v: ledgers[v]['tiers'] for v in results}, audited=True))
+        dict(config, suite_name=dataset.get('suite_name', 'Benchmark suite')), spec,
+        results, len(ledgers[base]['population']), {v: ledgers[v]['tiers'] for v in results},
+        audited=True, reviews=reviews))
     return summary
 
 

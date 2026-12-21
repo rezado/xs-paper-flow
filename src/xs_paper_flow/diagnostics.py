@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from . import mechanism
 from .common import PERF, RUNTIME, fast_eval_imports, load, save, sha256
 from .schemas import validate
 
@@ -129,6 +130,37 @@ def prediction_checks(signals, baseline, candidate):
                  scope='paired_unweighted_mean_per_retired_instruction'))
     return checks
 
+
+
+def mechanism_review(rows, signals, baseline, candidate, output):
+    """Project the last ROI once per side for both point and aggregate checks."""
+    from .auditor import independent_counts
+    ledgers = [{p['id']: p for p in ledger['points'] if p['status'] == 'success'}
+               for ledger in (baseline, candidate)]
+    projected = [dict(points=[]), dict(points=[])]
+    points = []
+    for row in rows:
+        sides, rates = [], []
+        for ledger, dest in zip(ledgers, projected):
+            p = ledger[row['id']]
+            raw = (independent_counts(p['stats']) if p.get('stats') and Path(p['stats']).is_file()
+                   else p['counters'])
+            counters = {s['metric']: raw.get(s['metric']) for s in signals}
+            point = dict(p, counters=counters, stats=None)
+            dest['points'].append(point)
+            sides.append(dict(points=[point]))
+            rates.append(mechanism.pressure(raw, p['instructions']))
+        pressure = {}
+        for key, a in rates[0].items():
+            b = rates[1][key]
+            pressure[key] = dict(before=a, after=b, delta=b-a if None not in (a, b) else None)
+        points.append(dict(row, signals=prediction_checks(signals, *sides), pressure=pressure))
+    review = mechanism.summarize(points)
+    review.update(baseline_run_id=baseline['run_id'], candidate_run_id=candidate['run_id'],
+                  population_points=len(baseline['population']),
+                  inputs_sha256=mechanism.binding(rows, signals, baseline, candidate))
+    save(output / 'mechanism_review.json', review)
+    return review, prediction_checks(signals, *projected)
 
 
 def select_causal_points(contributions, losers=3, winners=3):
@@ -360,18 +392,20 @@ def diagnose(spec, dataset, baseline, candidate, output, use_xs_perf=None):
         population = [p for p in dataset['points'] if p['workload'] == workload]
         rows = [p for p in contributions if p['workload'] == workload]
         workloads.append(dict(workload=workload, benchmark=population[0]['benchmark'],
-            measured_points=len(rows), population_points=len(population),
+            measured_points=len(rows), population_points=len(population), speedup=mechanism.workload_gain(rows),
             scoped_spec_log_contribution=math.fsum(p['spec_log_contribution'] for p in rows) if rows else None,
             measured_weighted_delta_cpi=math.fsum(p['weighted_delta_cpi'] for p in rows) if rows else None))
     save(output / 'workload_contributions.json', dict(scope='full_population' if full else 'subset_estimate',
         workloads=workloads, log_sum=math.fsum(p['spec_log_contribution'] for p in contributions),
         formula='When all benchmarks are observed, sum(point log allocations)=log1p(suite gain); otherwise the suite estimate is null. Unmeasured workload allocations stay null.',
         agent_auto_accept=False))
+    review, checks = mechanism_review(contributions, spec['expected_signals'], baseline, candidate, output)
     result = dict(schema_version=1, paper_id=spec['paper_id'], baseline_run_id=baseline['run_id'],
          candidate_run_id=candidate['run_id'], scope='full_population' if full else 'subset_estimate',
          metrics=metrics, contributions=contributions,
-         prediction_checks=prediction_checks(spec['expected_signals'], baseline, candidate),
-         tool_receipts=receipts, observations=[], hypothesis=None, next_variant=None, agent_auto_accept=False)
+         prediction_checks=checks, tool_receipts=receipts,
+         observations=[review['status'], *review['contrasting_pressure']],
+         hypothesis=review['hypothesis'], next_variant=review['next_experiment'], agent_auto_accept=False)
     validate('diagnosis', result)
     save(output / 'diagnosis.json', result)
     return result

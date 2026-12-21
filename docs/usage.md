@@ -150,6 +150,8 @@ xs-paper-flow start --paper papers/my-paper.pdf --title "我的优化论文" --w
 
 启用后可在配置指定 history_db；省略时只读探测本仓库 data/history_knowledge_contextual.sqlite，再探测 data/history_knowledge.sqlite。桥接使用 mode=ro，缺库返回 available=false，不自动建库。诊断上下文按候选写入 diagnostics/ 并在实验根汇总。`paper-stage prior` 保留为明确的手动查询动作。
 
+历史复测清单见 `history revival` 的 `revisit_observations` 或上下文的 `pruning_guard.revisit_observations`。逐条保留回退或近零配置中的程序赢家、旧基线和局部信号线索，优先列出有赢家的记录。历史程序沿用库内 ±1% 阈值。不同配置不合并，历史回退也不能证明该机制已经被否决。先核对目标基线，再将赢家与退化哨兵一起列入复测。
+
 独立使用不影响正式流程开关：
 
 ```bash
@@ -181,6 +183,21 @@ xs-hist web --db data/history_knowledge.sqlite --out reports/feature-db-web
 GEM5 的 diagnose 和通过审计的 finalize 自动生成或刷新实验目录下的 `paper_report.md`。报告按实际点集和权重分组。多组时摘要 `best_variant` 为空，比较不同设计须另取共同范围。组内最高仅描述实测排序，不表示自动接受。全量覆盖与正式 CI 分开判断。
 
 报告逐一去掉切片，在同一程序集合上按冻结权重重算收益，列出最低值、最高值和对应切片的预定层级，并标记收益变号。只有一个切片的程序不参与删点。程序覆盖不足时不推算套件收益。该分析不改变正式分数或晋级。
+
+### 机制分化与复测
+
+候选的 `diagnostics/mechanism_review.json` 包含所有成功配对、逐点预登记信号、资源压力及工作负载排名。工作负载用已测切片的冻结权重分别合计基线和候选 CPI，再取比值。报告按 IPC 加速和回退各列前三，另保留原有加权贡献排名。±0.2% 是复查阈值，不代表统计显著性。分层停止时，层外已测赢家也能保护研究路线。正式分数、抵消判断和晋级仍只看本层。
+
+| `experiment_summary.json` 中的 `mechanism_status` | 下一步 |
+|---|---|
+| `mixed_confounded` | 两端分化，核实缺测、反向信号、错误触发或次生干扰 |
+| `promising_needs_gating` | 赢家均满足预登记方向，输家也有测量，且存在独立压力指标在所有赢家下降、所有输家上升。只改变一个门控条件做对照 |
+| `local_gain_observed` | 有赢家，未发现达到阈值的输家。补查哨兵和覆盖 |
+| `insufficient_evidence` | 未见达到阈值的赢家。核实激活与局部效果，保留未决 |
+
+查看末次正式窗口的需求未命中、L2 未用和迟到预取、未命中状态寄存器（MSHR）耗尽阻塞、内存流量。四个 L2 分片缺一则该合计为 `null`。只有触发计数无法确认局部效果。若候选侧所有赢家的整窗压力均低于所有输家，才把该指标列入 `separable_high_pressure`。即使样本可分，在线触发时机与实际收益仍须另测。
+
+变体与根审计的 `evidence` 指向配对报告，状态不参与审计通过判断。门控建议仅是假设，流程不会据此自动否决机制、启动仿真或接受优化。
 
 ```bash
 xs-paper-flow report-md --experiment-dir experiments/my-paper

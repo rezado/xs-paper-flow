@@ -224,11 +224,30 @@ class BaselineContextTests(unittest.TestCase):
         observation = deepcopy(self.observation)
         observation.update(activation_status='VERIFIED', local_effect_status='NO_LOCAL_EFFECT', diagnostic_label='REGRESSED')
         same = self.engine.target(self.result['base_run_id'])
+        observation['baseline_context'].update(divergent_workloads={}, bidirectional_workloads=False)
         self.assertTrue(self.engine.evaluate(self.feature, observation, same)['allow_prune'])
         self.engine.transitions[self.tid]['delta_spec06_pct'] = 0.
         self.assertFalse(self.engine.evaluate(self.feature, observation, same)['allow_prune'])
+        self.engine.transitions[self.tid]['delta_spec06_pct'] = -1.
         self.engine.transitions[self.tid]['subset_only'] = 1
         self.assertFalse(self.engine.evaluate(self.feature, observation, same)['allow_prune'])
+
+    def test_regression_with_winner_or_changed_baseline_is_revisited(self):
+        same = self.engine.target(self.result['base_run_id'])
+        observation = dict(self.observation, activation_status='VERIFIED', local_effect_status='NO_LOCAL_EFFECT')
+        result = self.engine.evaluate(self.feature, observation, same)
+        self.assertFalse(result['allow_prune'])
+        self.assertIn('local_winner', result['revisit_reasons'])
+        rows = self.engine.revival(limit=None, include_saturated=True)['revisit_observations']
+        row = next(r for r in rows if r['transition_id'] == self.tid)
+        self.assertGreater(row['divergent_workloads_pct']['milc'], 0)
+        self.assertLess(row['divergent_workloads_pct']['mcf'], 0)
+        other = dict(same, run_id='different')
+        result = self.engine.evaluate(self.feature, dict(observation, baseline_context=dict(
+            observation['baseline_context'], divergent_workloads={})), other)
+        self.assertEqual(result['transfer_status'], 'FRESH')
+        self.assertFalse(result['allow_prune'])
+        self.assertIn('different_baseline', result['revisit_reasons'])
 
     def test_interaction_formula_and_record_round_trip(self):
         self.assertAlmostEqual(b.compute_log_interaction(100., 110., 120., 150.), math.log(150/110)-math.log(120/100))

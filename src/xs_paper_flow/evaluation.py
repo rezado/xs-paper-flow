@@ -93,7 +93,7 @@ def fast_eval(args, receipt):
 
 
 def funnel(spec, dataset_path, baseline_path, baseline_impl_path, candidate_path, impl_path, output,
-           nodes=runner.NODES, jobs=runner.MAX_POOL_JOBS):
+           nodes=runner.NODES, jobs=runner.MAX_POOL_JOBS, expected_ini_diff=None):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     dataset, baseline = load(dataset_path), load(baseline_path)
@@ -116,7 +116,8 @@ def funnel(spec, dataset_path, baseline_path, baseline_impl_path, candidate_path
         metrics, contributions, ratios = diagnostics.score(dataset, baseline, scoped)
         scoped['summary'] = metrics
         verdict = auditor.audit(baseline, scoped, dataset, names,
-                                spec['declared_config_changes'], baseline_impl, impl)
+                                spec['declared_config_changes'], baseline_impl, impl,
+                                expected_ini_diff=expected_ini_diff)
         save(output / f'tier{tier}_audit.json', verdict)
         if not verdict['passed']:
             raise ValueError('Formal tier rejected by independent audit: ' + str(verdict['errors']))

@@ -28,10 +28,16 @@ def flatten_ini(path):
             for key, value in parser[section].items()}
 
 
+def _undeclared(changes, allowed):
+    return {key: values for key, values in changes.items()
+            if not any(fnmatch.fnmatchcase(key, p) for p in allowed)}
+
+
 def ini_diff(before, after, allowed):
     a, b = flatten_ini(before), flatten_ini(after)
-    return {key: [a.get(key), b.get(key)] for key in sorted(a.keys() | b.keys())
-            if a.get(key) != b.get(key) and not any(fnmatch.fnmatchcase(key, p) for p in allowed)}
+    changes = {key: [a.get(key), b.get(key)] for key in sorted(a.keys() | b.keys())
+               if a.get(key) != b.get(key)}
+    return _undeclared(changes, allowed)
 
 
 def independent_counts(path):
@@ -104,10 +110,12 @@ def off_equivalence(frozen, fresh_off, points):
                 changed.append(relative)
         stats_match = values[0] == values[1]
         row = dict(id=name, ini_zero_diff=not ini_diff(a['ini'], b['ini'], []),
+             roi_counts_equal=(a['instructions'], a['cycles']) == (b['instructions'], b['cycles']),
              nonhost_stats_byte_equal=stats_match, deterministic_file_sets_equal=names[0] == names[1],
              deterministic_files=len(names[0]), changed_files=changed,
              stats_diff=[] if stats_match else list(difflib.unified_diff(values[0].splitlines(), values[1].splitlines()))[:60])
-        row['passed'] = (row['ini_zero_diff'] and stats_match and names[0] == names[1] and not changed
+        row['passed'] = (row['ini_zero_diff'] and row['roi_counts_equal'] and stats_match
+                         and names[0] == names[1] and not changed
                          and a['checkpoint_sha256'] == b['checkpoint_sha256']
                          and a['difftest_failures'] == b['difftest_failures'] == 0)
         rows.append(row)
@@ -145,7 +153,7 @@ def independently_weighted_scores(dataset, raw_cpis):
 
 
 def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=None,
-          baseline_impl=None, candidate_impl=None):
+          baseline_impl=None, candidate_impl=None, expected_ini_diff=None):
     errors, evidence, checks = [], [], {}
     for label, ledger in [('baseline', baseline), ('candidate', candidate)]:
         try:
@@ -187,6 +195,8 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
     checks['raw_counters_match'] = True
     checks['normal_terminal_and_difftest'] = True
     checks['ini_whitelist_only'] = True
+    if expected_ini_diff is not None:
+        checks['expected_ini_diff'] = checks['scope_complete']
     checks['checkpoint_identity'] = True
     checks['launch_identity_and_seed'] = True
     for identity in (a, b):
@@ -206,12 +216,18 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
         if not left['checkpoint_sha256'] or left['checkpoint_sha256'] != right['checkpoint_sha256']:
             checks['checkpoint_identity'] = False
         try:
-            drift = ini_diff(left['ini'], right['ini'], allowed)
+            actual = ini_diff(left['ini'], right['ini'], [])
+            drift = _undeclared(actual, allowed)
             if drift:
                 checks['ini_whitelist_only'] = False
                 errors.append(name + ': undeclared INI drift ' + str(drift))
+            if expected_ini_diff is not None and actual != expected_ini_diff:
+                checks['expected_ini_diff'] = False
+                errors.append(f'{name}: expected INI changes {expected_ini_diff}, observed {actual}')
         except (OSError, ValueError, configparser.Error) as exc:
             checks['ini_whitelist_only'] = False
+            if expected_ini_diff is not None:
+                checks['expected_ini_diff'] = False
             errors.append(str(exc))
         for side, (ledger, row) in enumerate(((baseline, left), (candidate, right))):
             try:

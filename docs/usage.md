@@ -50,6 +50,8 @@ xs-paper-flow init-paper --config paper.json
 
 AI 读完论文并实现后，填写实际参数、合法的 INI 配置差异与观察计数器。不要把示例参数当成已存在的 GEM5 开关。`baseline_variant` 默认 off，节点与并发预算来自本地环境，未配置允许节点则不调度。允许任意候选目录名，如 v1、lite、deep。
 
+对单开关实验，可在候选的 `variants.v1` 中同时设置 `"declared_config_changes": ["system.cpu.feature"]` 和 `"expected_ini_diff": {"system.cpu.feature": ["false", "true"]}`。前者限定允许变化的字段，后者指定每对 config.ini 必须出现的完整差异，值按原始字符串填写。Gate1、各层筛选和最终审计都会核对，漏改、反向或额外变化均失败。省略后者时沿用白名单检查。
+
 ## 一次性环境设置
 
 可以从进程环境变量提供路径：
@@ -81,6 +83,25 @@ AI 可以在 experiment.json 后补 `worktree`、`build_info`、`dataset`、`bas
 `freeze` 才要求上述四项存在；`gate1` 检查数据集、初始基线及冻结测量。缺项会明确报告字段名，不要求用户建项时手写这些细节。`config_script` 是实现 worktree 中的真实配置脚本，相对该 worktree，可显式提供或从基线实际脚本推导，不写死某一个模型配置。
 
 `build_info.json` 由实际构建产生，含 git_sha、binary、build_receipt、source_patch；回执须有 complete=true、成功的 unit_build 和 unit_tests。隔离实现需初始化 DRAMsim3 依赖；复用私有依赖时显式设置 XS_DRAMSIM3_ROOT。源基线、REF、profile 和原始测量证据保持只读。
+
+## 运行中查看进度与配对
+
+```bash
+xs-paper-flow progress --ledger experiments/my-paper/{off,v1}/eval_ledger.json
+```
+
+默认只读本机 `XS_RUNTIME_DIR` 下的原件。存储不共享时，加 `--remote` 在账本指定且获准的节点上只读查询。按已结束的统计块数区分预热（warmup）、正式测量（roi）和等待回执（closing），按启动时长降序列出切片。本机看不到启动记录时标为 `not_visible`，远端查询失败时标为 `unavailable`。已有结果和关闭回执的切片标为 `closed_success` 或 `closed_failed`，与账本终态分列。查询不回收结果、不加调度锁，也不判定进程是否存活。
+
+已收集的配对点可单独复核。以下命令在实验目录中执行，只检查指定切片，缺失成功配对会失败。用 `off-equivalence` 检查默认关闭与显式关闭的功能等价性时，除了原始非主机统计，两份账本的正式测量周期和退休指令数也须逐点相等。
+
+```bash
+xs-paper-flow audit --dataset dataset.json --spec paper_spec.json \
+  --baseline off/eval_ledger.json --baseline-impl off/impl_manifest.json \
+  --ledger v1/eval_ledger.json --impl v1/impl_manifest.json --points input/1 input/2 \
+  --expected-ini-diff '{"system.cpu.feature":["false","true"]}'
+```
+
+`--points` 与 `--tier` 互斥。子集重算只在内存中进行，保留原始层级分数。手工运行 audit 时需显式传入预期差异。
 
 ## 阶段与审计
 
@@ -158,6 +179,8 @@ xs-hist web --db data/history_knowledge.sqlite --out reports/feature-db-web
 ## Markdown 主报告与可选 HTML
 
 GEM5 的 diagnose 和通过审计的 finalize 自动生成或刷新实验目录下的 `paper_report.md`。报告按实际点集和权重分组。多组时摘要 `best_variant` 为空，比较不同设计须另取共同范围。组内最高仅描述实测排序，不表示自动接受。全量覆盖与正式 CI 分开判断。
+
+报告逐一去掉切片，在同一程序集合上按冻结权重重算收益，列出最低值、最高值和对应切片的预定层级，并标记收益变号。只有一个切片的程序不参与删点。程序覆盖不足时不推算套件收益。该分析不改变正式分数或晋级。
 
 ```bash
 xs-paper-flow report-md --experiment-dir experiments/my-paper

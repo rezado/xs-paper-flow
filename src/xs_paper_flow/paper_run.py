@@ -296,7 +296,8 @@ def gate1(config):
         scoped_candidate = evaluation.subset(candidate, points)
         scoped_candidate['summary'] = diagnostics.score(dataset, baseline, scoped_candidate)[0]
         verdict = auditor.audit(baseline, scoped_candidate, dataset, points,
-            settings.get('declared_config_changes', []), load(base_impl), load(impl_path))
+            settings.get('declared_config_changes', []), load(base_impl), load(impl_path),
+            expected_ini_diff=settings.get('expected_ini_diff'))
         activity = {}
         for name in settings.get('observer_counters', []):
             values = []
@@ -328,7 +329,8 @@ def evaluate(config):
         spec = load(Path(config['experiment_dir']) / 'paper_spec.json')
         spec['declared_config_changes'] = settings.get('declared_config_changes', [])
         results[variant] = evaluation.funnel(spec, config['dataset'], base_path, base_impl,
-            path, impl, folder / 'funnel', config['nodes'], config['max_jobs'])
+            path, impl, folder / 'funnel', config['nodes'], config['max_jobs'],
+            expected_ini_diff=settings.get('expected_ini_diff'))
     return results
 
 
@@ -336,12 +338,14 @@ def diagnose(config):
     experiment = Path(config['experiment_dir'])
     spec, dataset = load(experiment / 'paper_spec.json'), load(config['dataset'])
     baseline = load(_paths(config, config['baseline_variant'])[1])
-    results, contexts = {}, {}
+    results, contexts, plans = {}, {}, {}
     for variant in config['variants']:
         if variant == config['baseline_variant']:
             continue
         folder, path, _ = _paths(config, variant)
-        result = diagnostics.diagnose(spec, dataset, baseline, load(path), folder / 'diagnostics',
+        ledger = load(path)
+        plans[variant] = ledger['tiers']
+        result = diagnostics.diagnose(spec, dataset, baseline, ledger, folder / 'diagnostics',
                                       use_xs_perf=config.get('use_xs_perf'))
         results[variant] = result
         if config.get('use_history_db') is True:
@@ -355,7 +359,8 @@ def diagnose(config):
         save(experiment / 'diagnosis_history_context.json', dict(variants=contexts, agent_auto_accept=False))
     save(experiment / 'report_context.json', dict(suite_name=dataset.get('suite_name', 'Benchmark suite')))
     paper_report.write_report(experiment / 'paper_report.md',
-        paper_report.markdown(dict(config, suite_name=dataset.get('suite_name', 'Benchmark suite')), spec, results, len(baseline['population'])))
+        paper_report.markdown(dict(config, suite_name=dataset.get('suite_name', 'Benchmark suite')),
+                              spec, results, len(baseline['population']), plans))
     return results
 
 
@@ -384,8 +389,10 @@ def finalize(config):
                 baseline_run_id=ledgers[base]['run_id'], candidate_run_id=ledger['run_id'])
         # Final scope also includes Gate1 points outside the last funnel tier.
         scoped_ledger = dict(ledger, summary=metrics)
+        settings = config['variants'][variant]
         verdict = auditor.audit(ledgers[base], scoped_ledger, dataset, names,
-            config['variants'][variant].get('declared_config_changes', []), impls[base], impls[variant])
+            settings.get('declared_config_changes', []), impls[base], impls[variant],
+            expected_ini_diff=settings.get('expected_ini_diff'))
         save(folder / 'audit_verdict.json', verdict)
         audits[variant] = verdict
         funnel = folder / 'funnel/funnel.json'
@@ -426,7 +433,8 @@ def finalize(config):
     if not verdict['passed']:
         raise ValueError('Final audit failed: ' + str(verdict['errors']))
     paper_report.write_report(experiment / 'paper_report.md', paper_report.markdown(
-        dict(config, suite_name=dataset.get('suite_name', 'Benchmark suite')), load(experiment / 'paper_spec.json'), results, len(ledgers[base]['population']), audited=True))
+        dict(config, suite_name=dataset.get('suite_name', 'Benchmark suite')), load(experiment / 'paper_spec.json'),
+        results, len(ledgers[base]['population']), {v: ledgers[v]['tiers'] for v in results}, audited=True))
     return summary
 
 

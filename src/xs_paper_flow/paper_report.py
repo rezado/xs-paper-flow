@@ -63,7 +63,47 @@ def _advice(rows, score, full):
     return '先确认预测动作是否触发并影响关键路径，再决定是否继续。'
 
 
-def markdown(config, spec, results, population, audited=False, missing=()):
+def leave_one_out(rows):
+    """Drop each slice in turn, keeping the set of measured benchmarks fixed."""
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row['benchmark']].append(row)
+
+    def log_gain(points):
+        before = math.fsum(p['full_profile_weight'] * p['before_cpi'] for p in points)
+        after = math.fsum(p['full_profile_weight'] * p['after_cpi'] for p in points)
+        return math.log(before / after)
+
+    logs = {bm: log_gain(points) for bm, points in groups.items()}
+    gains = {}
+    for bm, points in groups.items():
+        if len(points) == 1:
+            continue
+        others = math.fsum(value for key, value in logs.items() if key != bm)
+        for row in points:
+            remaining = [p for p in points if p['id'] != row['id']]
+            gains[row['id']] = math.expm1((others + log_gain(remaining)) / len(groups))
+    return gains
+
+
+def _sensitivity(rows, score, tiers):
+    if score is None:
+        return '程序覆盖不全'
+    gains = leave_one_out(rows)
+    if not gains:
+        return '每个程序仅一个切片'
+    extremes = [min(gains, key=gains.get), max(gains, key=gains.get)]
+    cases = []
+    for name in dict.fromkeys(extremes):
+        if math.isclose(gains[name], score, abs_tol=1e-12):
+            continue
+        included = [f'Tier {tier}' for tier, names in tiers.items() if name in names]
+        flip = '，收益变号' if score * gains[name] < 0 and min(abs(score), abs(gains[name])) > 1e-12 else ''
+        cases.append(f"{_text(name)}（{'、'.join(included)}）→ {_pct(gains[name])}{flip}")
+    return '<br>'.join(cases) or '无变化'
+
+
+def markdown(config, spec, results, population, plans, audited=False, missing=()):
     suite_name = _text(config.get('suite_name', 'Benchmark suite'))
     groups = group_scores(results)
     if not groups:
@@ -92,17 +132,20 @@ def markdown(config, spec, results, population, audited=False, missing=()):
             if gains > 1e-12 and losses > 1e-12:
                 headline += f'负贡献为正贡献的 {losses/gains:.1%}（对数口径）。'
         out += [f"- **{label}**　{headline}{_advice(points, value, len(points) == population)}"]
-        tables += [f'### {label}', '', f'| 候选 | {suite_name} | INT | FP | 主要正贡献点 | 主要负贡献点 |',
-                   '|---|---:|---:|---:|---|---|']
+        tables += [f'### {label}', '', f'| 候选 | {suite_name} | INT | FP | 主要正贡献点 | 主要负贡献点 | 去掉单点后的套件收益 |',
+                   '|---|---:|---:|---:|---|---|---|']
         for v in names:
             metrics, rows = results[v]['metrics'], results[v]['contributions']
             scores = ' | '.join(_pct(metrics[k]) for k in ('delta_spec06', 'delta_specint', 'delta_specfp'))
-            tables.append(f"| `{_text(v)}` | {scores} | {_endpoint(rows, 1)} | {_endpoint(rows, -1)} |")
+            sensitivity = _sensitivity(rows, metrics['delta_spec06'], plans[v])
+            tables.append(f"| `{_text(v)}` | {scores} | {_endpoint(rows, 1)} | {_endpoint(rows, -1)} | {sensitivity} |")
         tables.append('')
     if spec.get('hypothesis'):
         out += ['', '## 论文机制与本地假设', '', _text(spec['hypothesis'])]
     out += ['', '## 性能对比', '',
             '正值表示加速。切片按加权贡献选取，括号内是该点 IPC 变化，不能相加得到套件收益。', '',
+            '敏感性分析逐一去掉切片，在程序集合不变的前提下重新加权，列出改变收益的最低值和最高值。'
+            'Tier 表示该切片所在的预定层级。复算不参与晋级或排名。', '',
             *tables, '## 口径与证据', '',
             '同二进制对照，按冻结权重聚合程序 CPI 后对加速比取几何平均。子集仅代表已测范围。'
             '局部收益不证明因果关系，微小差异需要复核。', '',
@@ -142,7 +185,7 @@ def from_archive(folder, output):
         return {p['id']: p['cycles'] / p['instructions'] for p in ledger['points'] if p['status'] == 'success'}
 
     before = points(baseline)
-    results, missing = {}, []
+    results, plans, missing = {}, {}, []
     for name in config.get('variants', {}):
         if name == base:
             continue
@@ -166,10 +209,11 @@ def from_archive(folder, output):
                 p['spec_log_contribution'] for p in rows)), abs_tol=1e-10):
             raise ValueError(f'Inconsistent performance contributions for {name}')
         results[name] = result
+        plans[name] = ledger['tiers']
     # The input dataset is optional when reading historical offline archives.
     # Prefer the label saved together with the original diagnosis.
     label_path = folder / 'report_context.json'
     if label_path.is_file():
         config['suite_name'] = load(label_path)['suite_name']
-    body = markdown(config, spec, results, len(baseline['population']), missing=missing)
+    body = markdown(config, spec, results, len(baseline['population']), plans, missing=missing)
     return write_report(output or folder / 'paper_report.md', body)

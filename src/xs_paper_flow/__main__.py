@@ -33,6 +33,9 @@ def main(argv=None):
     p.add_argument('path', type=Path)
     p = sub.add_parser('probe')
     p.add_argument('--nodes', nargs='+', default=runner.NODES, choices=runner.NODES)
+    p = sub.add_parser('progress', help='只读查看账本与预热、测量、待收集状态')
+    p.add_argument('--ledger', type=Path, nargs='+', required=True)
+    p.add_argument('--remote', action='store_true', help='通过 SSH 在账本记录的允许节点上读取回执')
     p = sub.add_parser('init-run')
     p.add_argument('--impl', type=Path, required=True)
     p.add_argument('--dataset', type=Path, required=True)
@@ -66,7 +69,10 @@ def main(argv=None):
         if command == 'diagnose':
             p.add_argument('--spec', type=Path, required=True)
         if command == 'audit':
-            p.add_argument('--tier', type=int, choices=(1, 2, 3), default=3)
+            scope = p.add_mutually_exclusive_group()
+            scope.add_argument('--tier', type=int, choices=(1, 2, 3), default=3)
+            scope.add_argument('--points', nargs='+', help='Audit only these paired point IDs')
+            p.add_argument('--expected-ini-diff', type=json.loads, help='Exact JSON map of keys to [before, after]')
             p.add_argument('--spec', type=Path, help='Trusted paper spec binding the replacement-policy INI allowlist')
             p.add_argument('--baseline-impl', type=Path, required=True)
             p.add_argument('--impl', type=Path, required=True)
@@ -171,6 +177,9 @@ def main(argv=None):
             result = dict(passed=True, contract=args.name, path=str(args.path))
         elif args.command == 'probe':
             result = runner.probe_all(args.nodes)
+        elif args.command == 'progress':
+            from .progress import summarize
+            result = [summarize(load(path), args.remote) for path in args.ledger]
         elif args.command == 'init-run':
             impl = schemas.validate('impl_manifest', load(args.impl))
             result = runner.new_ledger(impl['paper_id'], impl['variant'], impl['identity'],
@@ -195,10 +204,15 @@ def main(argv=None):
             result = db.ingest(args.db, load(args.ledger), load(args.dataset), str(args.ledger),
                                load(args.audit) if args.audit else None)
         elif args.command == 'audit':
-            ledger = load(args.ledger)
+            baseline, ledger, dataset = load(args.baseline), load(args.ledger), load(args.dataset)
             allowed = schemas.validate('paper_spec', load(args.spec))['declared_config_changes'] if args.spec else []
-            result = auditor.audit(load(args.baseline), ledger, load(args.dataset), ledger['tiers'][str(args.tier)], allowed,
-                                   load(args.baseline_impl), load(args.impl))
+            names = args.points or ledger['tiers'][str(args.tier)]
+            if (args.points and set(names) != set(ledger['population'])
+                    and any(v is not None for v in ledger['summary'].values())):
+                # A published funnel summary belongs to its own tier, not to this sample.
+                ledger['summary'] = diagnostics.score(dataset, baseline, evaluation.subset(ledger, names))[0]
+            result = auditor.audit(baseline, ledger, dataset, names, allowed,
+                                   load(args.baseline_impl), load(args.impl), args.expected_ini_diff)
         elif args.command == 'diagnose':
             if not args.output:
                 parser.error('diagnose requires --output')

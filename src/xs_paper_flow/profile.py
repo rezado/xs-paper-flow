@@ -58,9 +58,10 @@ def plan(dataset):
     def rank(p):
         return (p['weight'] / totals[p['workload']] * p['instructions'] * p.get('baseline_cpi', 1.), p['id'])
     def cover(field):
-        covered = {lookup[n][field] for n in selected}
-        for group in sorted({p[field] for p in points} - covered):
-            selected.append(max((p for p in points if p[field] == group), key=rank)['id'])
+        for group in sorted({p[field] for p in points}):
+            representative = max((p for p in points if p[field] == group), key=rank)['id']
+            if representative not in selected:
+                selected.append(representative)
     def fill(budget):
         if budget is None:
             return

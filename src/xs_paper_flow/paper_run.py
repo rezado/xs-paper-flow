@@ -36,7 +36,7 @@ def _config(experiment):
     config['variants'] = variants
     config.setdefault('nodes', list(runner.NODES))
     config.setdefault('max_jobs', runner.MAX_POOL_JOBS)
-    config.setdefault('baseline_policy', 'explicit_ledger' if config.get('baseline_ledger') else 'latest_mainline')
+    config.setdefault('baseline_policy', 'latest_mainline')
     if config['baseline_policy'] not in ('latest_mainline', 'explicit_ledger'):
         raise ValueError('Unknown baseline policy')
     config.setdefault('common_args', [])
@@ -142,7 +142,6 @@ def start(request):
                             if source.scheme or _is_paper_path(paper) else paper.splitlines()[0][:64])
     if not request.get('paper_id'):
         request['paper_id'] = re.sub(r'[^\w-]+', '-', request['title'].lower()).strip('-_') or 'paper-' + digest(paper)[:8]
-    request.setdefault('baseline_policy', 'latest_mainline')
     result = init_paper(request)
     if request.get('target') == 'rtl':
         return result
@@ -449,8 +448,8 @@ def run_stage(experiment, stage):
     if stage not in ('spec', 'prior') and len(config['variants']) < 2:
         raise ValueError('Declare at least one candidate variant / 请在 variants 中补充 v1 等候选')
     binding = Path(config['experiment_dir']) / 'frozen_inputs.json'
-    if stage in ('gate1', 'evaluate', 'diagnose', 'adapt', 'finalize') and binding.exists():
-        if load(binding) != frozen_inputs(config):
+    if stage in ('gate1', 'evaluate', 'diagnose', 'adapt', 'finalize'):
+        if not binding.is_file() or load(binding) != frozen_inputs(config):
             raise ValueError('Frozen inputs changed; do not reuse the previous stage state')
     result = STAGES[stage](config)
     if stage in ('freeze', 'evaluate', 'diagnose'):

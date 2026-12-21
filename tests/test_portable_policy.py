@@ -29,6 +29,9 @@ class PortablePolicyTests(TestCase):
             self.assertTrue(check_population(dataset, sha256(p)))
             tiers = profile.plan(dataset)
             self.assertIn('input_two/c', tiers['1'])
+            self.assertIn('input_two/b', tiers['1'])
+            with self.assertRaisesRegex(ValueError, 'budget'):
+                profile.plan(dict(dataset, selection={'guard_points': ['input_two/c'], 'first_wave_budget': 2}))
             self.assertEqual(set(tiers['3']), {pt['id'] for pt in points})
             self.assertEqual({pt['benchmark'] for pt in points if pt['id'] in tiers['1']}, {'bench_alpha', 'other'})
             identity = dict(git_sha='a'*40, source_base_git_sha='b'*40, binary='bin', binary_sha256='a',

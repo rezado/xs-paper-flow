@@ -507,6 +507,14 @@ class DatabaseTests(Fixture):
         with self.assertRaises(ValueError):
             db.ingest(destination, a, self.dataset, 'bad')
 
+    def test_legacy_ingest_rejects_nonstandard_measurements(self):
+        _, destination = self.initialize()
+        a, _ = self.pair()
+        with self.assertRaisesRegex(ValueError, 'Legacy ingestion'):
+            db.ingest(destination, dict(a, seed=9, roi_instructions=500), self.dataset, 'custom')
+        with db.connect(destination, True) as conn:
+            self.assertEqual(conn.execute('SELECT count(*) FROM runs').fetchone()[0], 0)
+
     def test_ingest_cannot_drop_points_or_change_counters(self):
         _, destination = self.initialize()
         a, _ = self.pair()

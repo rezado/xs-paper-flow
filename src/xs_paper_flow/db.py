@@ -124,8 +124,12 @@ def ingest(database, ledger, dataset, source_uri, audit_verdict=None):
     from .auditor import flatten_ini
     validate('eval_ledger', ledger)
     check_population(dataset, ledger['identity']['profile_sha256'])
-    if set(ledger['population']) != {p['id'] for p in dataset['points']}:
-        raise ValueError('Ingestion requires the canonical 145-point population')
+    from . import common, profile
+    canonical = common.ARCHIVE / 'json/checkpoints_cov0.3.json'
+    if (not canonical.is_file() or sha256(canonical) != ledger['identity']['profile_sha256']
+            or set(ledger['population']) != {p['id'] for p in dataset['points']}
+            or any(ledger[k] != v for k, v in profile.DEFAULT_MEASUREMENT.items())):
+        raise ValueError('Legacy ingestion requires SPEC06 cov0.3, seed 1 and native 20M + 20M')
     lookup = {p['id']: p for p in dataset['points']}
     timestamp, run_id = now(), ledger['run_id']
     identity = ledger['identity']

@@ -188,7 +188,7 @@ class GenericFlowTests(Fixture):
         config['variants']['lite']['args'] = ['--stride-depth=16']
         save(self.config_path, config)
         before = (self.experiment / 'lite/eval_ledger.json').read_bytes()
-        with self.assertRaisesRegex(ValueError, 'Existing measurements'):
+        with self.assertRaisesRegex(ValueError, 'Frozen inputs changed'):
             paper_run.run_stage(self.config_path, 'freeze')
         self.assertEqual(before, (self.experiment / 'lite/eval_ledger.json').read_bytes())
 
@@ -212,11 +212,21 @@ class GenericFlowTests(Fixture):
                 paper_run.run_stage(self.config_path, 'gate1')
             config['variants']['v1']['observer_counters'] = ['system.cpu.stride.issued']
             save(self.config_path, config)
+            with self.assertRaisesRegex(ValueError, 'Frozen inputs changed'):
+                paper_run.run_stage(self.config_path, 'gate1')
+
+    def test_predeclared_observer_triggers(self):
+        config = self.prepare(dict(off={}, v1={'observer_counters': ['system.cpu.stride.issued']}))
+        self.populate(config)
+        with patch.object(runner, 'evaluate', side_effect=lambda path, *a: load(path)):
             self.assertTrue(paper_run.run_stage(self.config_path, 'gate1')['v1']['passed'])
-            observed = load(self.experiment / 'v1/gate1_observers.json')
-            self.assertGreater(observed['counters']['system.cpu.stride.issued'], 0)
-            config['variants']['v1']['observer_counters'] = ['missingMechanismCounter']
-            save(self.config_path, config)
+        observed = load(self.experiment / 'v1/gate1_observers.json')
+        self.assertGreater(observed['counters']['system.cpu.stride.issued'], 0)
+
+    def test_missing_predeclared_observer_fails(self):
+        config = self.prepare(dict(off={}, v1={'observer_counters': ['missingMechanismCounter']}))
+        self.populate(config)
+        with patch.object(runner, 'evaluate', side_effect=lambda path, *a: load(path)):
             with self.assertRaisesRegex(ValueError, 'observer'):
                 paper_run.run_stage(self.config_path, 'gate1')
         self.assertFalse(load(self.experiment / 'v1/gate1_audit.json')['passed'])

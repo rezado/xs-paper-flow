@@ -88,6 +88,15 @@ def score(dataset, baseline, candidate):
     return result, contributions, ratios
 
 
+def signal_counter(point, metric):
+    from .auditor import independent_counts
+    if metric in point['counters']:
+        return point['counters'][metric]
+    if point.get('stats') and Path(point['stats']).is_file():
+        return independent_counts(point['stats']).get(metric)
+    return None
+
+
 def prediction_checks(signals, baseline, candidate):
     a = {p['id']: p for p in baseline['points'] if p['status'] == 'success'}
     checks = []
@@ -96,15 +105,15 @@ def prediction_checks(signals, baseline, candidate):
         for point in candidate['points']:
             if point['status'] != 'success' or point['id'] not in a:
                 continue
-            av = a[point['id']]['counters'].get(signal['metric'])
-            bv = point['counters'].get(signal['metric'])
+            av = signal_counter(a[point['id']], signal['metric'])
+            bv = signal_counter(point, signal['metric'])
             if av is not None and bv is not None:
                 before.append(av / a[point['id']]['instructions'])
                 after.append(bv / point['instructions'])
         # New observer counters have no OFF counterpart. Only the ON nonzero
         # assertion is meaningful; missing OFF counters are never zero-filled.
         if signal['direction'] == 'nonzero':
-            measured = [p['counters'].get(signal['metric']) for p in candidate['points'] if p['status'] == 'success']
+            measured = [signal_counter(p, signal['metric']) for p in candidate['points'] if p['status'] == 'success']
             measured = [v for v in measured if v is not None]
             value = sum(measured) if measured else None
             checks.append(dict(metric=signal['metric'], direction='nonzero', before=None,
@@ -271,8 +280,7 @@ def diagnose(spec, dataset, baseline, candidate, output, use_xs_perf=None):
     output.mkdir(parents=True, exist_ok=True)
     metrics, contributions, ratios = score(dataset, baseline, candidate)
     paired = [p for p in candidate['points'] if p['status'] == 'success']
-    full = (len(dataset['points']) == 145 and
-            {p['id'] for p in paired} == {p['id'] for p in dataset['points']})
+    full = {p['id'] for p in paired} == {p['id'] for p in dataset['points']}
     receipts = []
     by_id = {p['id']: p for p in paired}
     controls = {p['id']: p for p in baseline['points']}
@@ -292,7 +300,7 @@ def diagnose(spec, dataset, baseline, candidate, output, use_xs_perf=None):
                     cycles=p['cycles'], instructions=p['instructions']))
     columns = {key: key for key in ['benchmark', 'workload', 'point', 'weight', 'cycles', 'instructions']}
     config = dict(title=spec.get('title', spec['paper_id']) + ' weighted measured comparison',
-        context='full145' if full else 'Subset estimate; conditional observed weights, never full signoff',
+        context='full_population' if full else 'Subset estimate; conditional observed weights, never full signoff',
         baseline=dict(path='baseline.csv', label=baseline['variant'], columns=columns),
         candidate=dict(path='candidate.csv', label=candidate['variant'], columns=columns))
     save(output / 'compare_config.json', config)
@@ -355,12 +363,12 @@ def diagnose(spec, dataset, baseline, candidate, output, use_xs_perf=None):
             measured_points=len(rows), population_points=len(population),
             scoped_spec_log_contribution=math.fsum(p['spec_log_contribution'] for p in rows) if rows else None,
             measured_weighted_delta_cpi=math.fsum(p['weighted_delta_cpi'] for p in rows) if rows else None))
-    save(output / 'workload_contributions.json', dict(scope='full145' if full else 'subset_estimate',
+    save(output / 'workload_contributions.json', dict(scope='full_population' if full else 'subset_estimate',
         workloads=workloads, log_sum=math.fsum(p['spec_log_contribution'] for p in contributions),
-        formula='When all29 benchmarks are observed, sum(point log allocations)=log1p(delta_spec06); otherwise the suite estimate is null. Unmeasured workload allocations stay null.',
+        formula='When all benchmarks are observed, sum(point log allocations)=log1p(suite gain); otherwise the suite estimate is null. Unmeasured workload allocations stay null.',
         agent_auto_accept=False))
     result = dict(schema_version=1, paper_id=spec['paper_id'], baseline_run_id=baseline['run_id'],
-         candidate_run_id=candidate['run_id'], scope='full145' if full else 'subset_estimate',
+         candidate_run_id=candidate['run_id'], scope='full_population' if full else 'subset_estimate',
          metrics=metrics, contributions=contributions,
          prediction_checks=prediction_checks(spec['expected_signals'], baseline, candidate),
          tool_receipts=receipts, observations=[], hypothesis=None, next_variant=None, agent_auto_accept=False)

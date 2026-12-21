@@ -14,7 +14,7 @@ import difflib
 import subprocess
 import sys
 
-from . import common
+from . import common, profile
 from .common import PERF, check_population, load, sha256
 from .schemas import validate
 
@@ -122,8 +122,9 @@ def independently_weighted_scores(dataset, raw_cpis):
     for p in dataset['points']:
         coverage[p['workload']] = coverage.get(p['workload'], 0.) + p['weight']
         lengths[p['workload']] = p['instructions']
+    workload_bm = {p['workload']: p['benchmark'] for p in dataset['points']}
     for wl, length in lengths.items():
-        bm = wl.split('_')[0]
+        bm = workload_bm[wl]
         bm_lengths[bm] = bm_lengths.get(bm, 0.) + length
     before, after, suites = {}, {}, {}
     for p in dataset['points']:
@@ -139,7 +140,7 @@ def independently_weighted_scores(dataset, raw_cpis):
                          ('delta_specint', [b for b in suites if suites[b] == 'int']),
                          ('delta_specfp', [b for b in suites if suites[b] == 'fp'])]:
         answer[key] = (math.expm1(math.fsum(math.log(before[b] / after[b]) for b in members) / len(members))
-                       if set(members) <= before.keys() else None)
+                       if members and set(members) <= before.keys() else None)
     return answer
 
 
@@ -154,6 +155,7 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
             checks[label + '_contract'] = False
             errors.append(str(exc))
     a, b = baseline['identity'], candidate['identity']
+    checks['same_measurement'] = all(baseline[k] == candidate[k] == profile.measurement(dataset)[k] for k in profile.DEFAULT_MEASUREMENT)
     checks['same_binary'] = a['binary_sha256'] == b['binary_sha256']
     checks['same_source_base'] = a['source_base_git_sha'] == b['source_base_git_sha']
     checks['source_revision_valid'] = all(re.fullmatch(r'[0-9a-f]{40}', x[k]) is not None
@@ -171,7 +173,7 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
         and all(pattern.startswith('system.') and not pattern.startswith('system.*')
                 for pattern in allowed))
     population = {p['id'] for p in dataset['points']}
-    checks['population_complete'] = (len(population) == 145 and set(baseline['population']) == population
+    checks['population_complete'] = (bool(population) and len(population) == len(dataset['points']) and set(baseline['population']) == population
                                      and set(candidate['population']) == population)
     wanted = set(expected_points if expected_points is not None else candidate['tiers']['3'])
     checks['declared_scope_valid'] = bool(wanted) and wanted <= population
@@ -225,7 +227,8 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
                 for flag in ('enable_difftest', 'enable_mem_dedup', 'enableTea', 'enableDip'):
                     if ini.get(cpu + '.' + flag) not in ('true', 'True'):
                         checks['native_flags_and_window'] = False
-                if ini.get(cpu + '.warmupInstCount') != '20000000' or ini.get(cpu + '.max_insts_any_thread') != '40000000':
+                warmup, roi = ledger['warmup_instructions'], ledger['roi_instructions']
+                if ini.get(cpu + '.warmupInstCount') != str(warmup) or ini.get(cpu + '.max_insts_any_thread') != str(warmup + roi):
                     checks['native_flags_and_window'] = False
                 counts = independent_counts(row['stats'])
                 if any(counts.get(key) != value for key, value in row['counters'].items()):
@@ -236,7 +239,7 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
                 if any(m is None for m in matches):
                     raise ValueError('Missing raw retired-instruction denominator')
                 retired = [int(m[1]) for m in matches]
-                if len(retired) != 2 or retired[0] < 20000000 or sum(retired) < 40000000 or retired[1] <= 0:
+                if len(retired) != 2 or retired[0] < warmup or sum(retired) < warmup + roi or retired[1] <= 0:
                     checks['raw_denominators_match'] = False
                 if (counts.get(cpu + '.committedInsts') != row['instructions'] or row['instructions'] <= 0
                         or counts.get(cpu + '.numCycles') != row['cycles'] or row['cycles'] <= 0):
@@ -253,25 +256,26 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
                 launch = load(folder / 'launch.json')
                 command, job = launch['command'], launch['job']
                 identity = ledger['identity']
-                files = list((common.ARCHIVE / 'checkpoint' / name).glob('*_memory_.*'))
-                if len(files) != 1 or Path(job['checkpoint']).resolve() != files[0].resolve():
+                checkpoint = common.checkpoint_path(name, dataset)
+                if Path(job['checkpoint']).resolve() != checkpoint.resolve():
                     checks['checkpoint_identity'] = False
                 else:
-                    key = str(files[0])
+                    key = str(checkpoint)
                     if key not in checkpoint_hashes:
-                        checkpoint_hashes[key] = sha256(files[0])
+                        checkpoint_hashes[key] = sha256(checkpoint)
                     if checkpoint_hashes[key] != row['checkpoint_sha256']:
                         checks['checkpoint_identity'] = False
                 driver = Path(command[2])
-                expected_driver = ('import runpy,sys\nfrom _m5 import core\ncore.seedRandom(1)\n'
+                expected_driver = (f'import runpy,sys\nfrom _m5 import core\ncore.seedRandom({ledger["seed"]})\n'
                     + f'sys.path.insert(0, {str(Path(identity["config_script"]).parent.parent)!r})\n'
                     + f'runpy.run_path({identity["config_script"]!r}, run_name="__m5_main__")\n')
-                if (job['identity'] != identity or job['id'] != name
+                if (job.get('measurement', profile.DEFAULT_MEASUREMENT) != {k: ledger[k] for k in profile.DEFAULT_MEASUREMENT}
+                        or job['identity'] != identity or job['id'] != name
                         or job['parameter_args'] != ledger['parameter_args']
                         or command[0] != identity['binary'] or driver.read_text() != expected_driver
                         or '--difftest-ref-so=' + identity['ref'] not in command
                         or '--generic-rv-cpt=' + job['checkpoint'] not in command
-                        or '--gcpt-restorer=' + str(common.ARCHIVE / 'gcpt/gcpt.bin') not in command
+                        or '--gcpt-restorer=' + str(common.restorer_path()) not in command
                         or ini.get(cpu + '.difftest_ref_so') != identity['ref']
                         or launch['checkpoint_sha256'] != row['checkpoint_sha256']):
                     checks['launch_identity_and_seed'] = False
@@ -285,7 +289,7 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
                 errors.append(name + ': ' + str(exc))
     try:
         checks['weight_conservation'] = check_population(dataset, a['profile_sha256'])
-        checks['restorer_identity_proven'] = (sha256(common.ARCHIVE / 'gcpt/gcpt.bin') == a['restorer_sha256'])
+        checks['restorer_identity_proven'] = (sha256(common.restorer_path()) == a['restorer_sha256'])
     except (OSError, ValueError) as exc:
         checks['weight_conservation'] = False
         checks['restorer_identity_proven'] = False

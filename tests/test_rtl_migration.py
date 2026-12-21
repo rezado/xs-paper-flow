@@ -23,7 +23,7 @@ class RtlMigrationTests(unittest.TestCase):
         for module in (common, paper_run, rtl, orchestrator):
             self.enterContext(patch.object(module, 'ROOT', self.root))
         self.enterContext(patch('xs_paper_flow.runner.submit', side_effect=AssertionError('No simulation')))
-        result = paper_run.start(dict(paper='Synthetic policy', paper_id='policy', title='Policy', target='rtl'))
+        result = paper_run.start(dict(paper='Synthetic policy', paper_id='policy', title='Policy', target='rtl', baseline_policy='explicit_ledger'))
         self.experiment = Path(result['experiment'])
         self.folder = self.experiment.parent
         self.plan = load(self.folder / 'rtl_plan.json')

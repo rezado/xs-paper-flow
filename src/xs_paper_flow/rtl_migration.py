@@ -50,11 +50,11 @@ def init(config):
     stages = []
     for name, action, receipt in zip(STAGES,
             ('spec', 'freeze', 'gate1', 'evaluate', 'diagnose', 'adapt', 'finalize'), receipts):
-        evidence = dict(path=str(folder / receipt))
+        evidence = dict(path=os.path.relpath(folder / receipt, ROOT))
         if action in ('gate1', 'finalize'):
             evidence['contract'] = 'audit_verdict'
         stages.append(dict(name=name, commands=[['python3', '-m', 'xs_paper_flow', 'paper-stage',
-            '--experiment', str(folder / 'experiment.json'), action]], evidence=[evidence]))
+            '--experiment', os.path.relpath(folder / 'experiment.json', ROOT), action]], evidence=[evidence]))
     stages[-1]['allow_subset_report'] = True
     save(folder / 'flow_config.json', dict(workspace='.', require_spec_approval=False, stages=stages))
     (folder / 'ai_task.md').write_text(f'''# RTL 实验任务：{config['title']}
@@ -280,6 +280,10 @@ def run_stage(config, stage):
                   agent_auto_accept=False)
     if stage != 'spec':
         _preaudit(plan, folder)
+        if config.get('baseline_policy') == 'latest_mainline':
+            pin = folder / 'baseline_receipt.json'
+            _require(pin.is_file() and load(pin)['revision'] == plan['rtl_revision'],
+                     'RTL plan must use the frozen upstream mainline revision')
         if stage != 'freeze':
             frozen = load(folder / 'freeze_receipt.json')
             _require(frozen['plan_sha256'] == digest(plan), 'Plan changed after pre-audit; use a new experiment')

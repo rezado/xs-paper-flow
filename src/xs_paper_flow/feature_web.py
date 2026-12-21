@@ -34,8 +34,8 @@ RESULT_FIELDS = ('transition_id', 'config', 'base_commit', 'base_run_id', 'targe
 def safe_text(value):
     """Remove machine identities and local paths at the public export boundary."""
     if isinstance(value, str):
-        value = re.sub(r'/nfs/home/[^\s\u4e00-\u9fff\]"\'<>;,，；）)]+', '［本地路径］', value)
-        return re.sub(r'node030|open27', '历史归档', value, flags=re.I)
+        value = re.sub(r'(?<![\w:/])/[^\s\u4e00-\u9fff\]"\'<>;,，；）)]+', '［本地路径］', value)
+        return re.sub(r'\b(?:node|open)\d+\b', '历史归档', value, flags=re.I)
     if isinstance(value, dict):
         return {safe_text(k): safe_text(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):

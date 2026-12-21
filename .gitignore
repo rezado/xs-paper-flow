@@ -14,3 +14,4 @@ data/*.db*
 
 # Large generated DIP details remain local; summaries stay versioned.
 /experiments/hawkeye/*/diagnostics/gobmk_nngs-28380/dip/pcs.csv
+/local/

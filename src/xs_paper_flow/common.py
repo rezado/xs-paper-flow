@@ -22,12 +22,11 @@ def environment():
 
 WORK = (ROOT / Path(environment().get('XS_WORK_ROOT', ROOT.parent)).expanduser()).resolve()
 RUNTIME = ROOT / Path(environment().get('XS_RUNTIME_DIR', Path.home() / '.tmp/xs-paper-flow')).expanduser()
-PERF = WORK / 'xs-perf'
+PERF = ROOT / Path(environment().get('XS_PERF_ROOT', str(WORK / 'xs-perf'))).expanduser()
 DB_TOOLS = WORK / 'XiangShan-Dashboard-wt-diff-db/internal/data_import'
-FAST_EVAL = WORK / 'warmup_fingerprint/src'
-ARCHIVE = ROOT / Path(environment().get('XS_CHECKPOINT_ARCHIVE',
-    '/nfs/home/share/checkpoints_profiles/spec06_gcc16_rva23_novec_260820')).expanduser()
-SOURCE_DB = Path.home() / '.tmp/agent-memory-20261127/performance.sqlite'
+FAST_EVAL = ROOT / Path(environment().get('XS_FAST_EVAL_ROOT', str(WORK / 'warmup_fingerprint/src'))).expanduser()
+ARCHIVE = ROOT / Path(environment().get('XS_CHECKPOINT_ARCHIVE', 'local/checkpoints')).expanduser()
+SOURCE_DB = ROOT / Path(environment().get('XS_SOURCE_DB', 'local/performance.sqlite')).expanduser()
 INT_BENCHMARKS = {'perlbench', 'bzip2', 'gcc', 'mcf', 'gobmk', 'hmmer', 'sjeng',
                   'libquantum', 'h264ref', 'omnetpp', 'astar', 'xalancbmk'}
 
@@ -69,36 +68,63 @@ def fast_eval_imports():
     sys.dont_write_bytecode = True
 
 
+def profile_path(dataset, profile_sha256):
+    """Explicit profile or discover a unique matching legacy archive profile."""
+    configured = dataset.get('profile') or environment().get('XS_PROFILE')
+    paths = [ROOT / Path(configured).expanduser()] if configured else list((ARCHIVE / 'json').glob('*.json'))
+    matching = [p for p in paths if p.is_file() and sha256(p) == profile_sha256]
+    if len(matching) != 1:
+        raise ValueError('Set dataset.profile or XS_PROFILE to the frozen profile')
+    return matching[0]
+
+
+def restorer_path():
+    return ROOT / Path(environment().get('XS_RESTORER', str(ARCHIVE / 'gcpt/gcpt.bin'))).expanduser()
+
+
+def checkpoint_path(name, dataset=None):
+    if dataset is not None:
+        point = next(p for p in dataset['points'] if p['id'] == name)
+        if point.get('checkpoint'):
+            return ROOT / Path(point['checkpoint']).expanduser()
+    # The legacy archive layout is optional; no specific suite or host is required.
+    files = list((ARCHIVE / 'checkpoint' / name).glob('*_memory_.*'))
+    if len(files) != 1:
+        raise ValueError('Checkpoint not uniquely identified: ' + name)
+    return files[0]
+
+
 def check_population(dataset, profile_sha256):
-    profile_path = ARCHIVE / 'json/checkpoints_cov0.3.json'
-    if sha256(profile_path) != profile_sha256:
-        raise ValueError('Canonical cov0.3 profile identity mismatch')
-    profile = load(profile_path)
-    expected = {wl + '/' + pt: (wl, float(weight), float(data['insts']))
+    profile = load(profile_path(dataset, profile_sha256))
+    expected = {wl + '/' + pt: (wl, float(weight), float(data['insts']), data)
                 for wl, data in profile.items() for pt, weight in data['points'].items()}
     points = dataset['points']
-    if len(points) != 145 or len(expected) != 145 or len({p['id'] for p in points}) != 145:
-        raise ValueError('Require exactly 145 unique canonical points')
-    if set(expected) != {p['id'] for p in points}:
-        raise ValueError('Dataset differs from canonical profile population')
-    sums, lengths, benchmark_mass = {}, {}, {}
+    if not points or len(points) != len({p['id'] for p in points}) or set(expected) != {p['id'] for p in points}:
+        raise ValueError('Dataset differs from frozen profile population')
+    groups, suites, sums, lengths = {}, {}, {}, {}
     for p in points:
-        wl, weight, instructions = expected[p['id']]
-        if (p['workload'] != wl or p['benchmark'] != wl.split('_')[0]
-                or p['suite'] != ('int' if p['benchmark'] in INT_BENCHMARKS else 'fp')
+        wl, weight, instructions, meta = expected[p['id']]
+        bm, suite = p['benchmark'], p['suite']
+        # New profiles explicitly state benchmark/suite. Old profiles use their
+        # conventional workload names; do not impose a SPEC suite on new data.
+        expected_bm = meta.get('benchmark', wl.split('_')[0])
+        if (p['workload'] != wl or bm != expected_bm or suite != meta.get('suite', suite)
+                or not bm or not suite or groups.get(wl, bm) != bm or suites.get(bm, suite) != suite
                 or p['weight'] != weight or p['instructions'] != instructions
                 or not math.isfinite(instructions) or instructions <= 0
                 or not math.isfinite(weight) or weight <= 0):
             raise ValueError('Dataset mapping, length or weight differs: ' + p['id'])
+        groups[wl], suites[bm] = bm, suite
         sums[wl] = sums.get(wl, 0.) + weight
         lengths[wl] = instructions
+    benchmark_mass = {}
     for wl, length in lengths.items():
-        bm = wl.split('_')[0]
+        bm = groups[wl]
         benchmark_mass[bm] = benchmark_mass.get(bm, 0.) + length
     mass = {}
     for p in points:
         bm, wl = p['benchmark'], p['workload']
         mass[bm] = mass.get(bm, 0.) + p['weight'] / sums[wl] * lengths[wl] / benchmark_mass[bm]
-    if len(lengths) != 55 or len(mass) != 29 or any(not math.isclose(v, 1., abs_tol=1e-12) for v in mass.values()):
+    if any(not math.isclose(v, 1., abs_tol=1e-12) for v in mass.values()):
         raise ValueError('Profile normalization does not conserve benchmark mass')
     return True

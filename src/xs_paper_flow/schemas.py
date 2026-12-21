@@ -93,9 +93,9 @@ class EvalLedger:
     run_id: str
     variant: str
     identity: Identity
-    seed: Literal[1]
-    warmup_instructions: Literal[20000000]
-    roi_instructions: Literal[20000000]
+    seed: int
+    warmup_instructions: int
+    roi_instructions: int
     difftest: Literal[True]
     mem_dedup: Literal[True]
     tea: Literal[True]
@@ -116,7 +116,7 @@ class Diagnosis:
     paper_id: str
     baseline_run_id: str
     candidate_run_id: str
-    scope: Literal['subset_estimate', 'full145']
+    scope: Literal['subset_estimate', 'full145', 'full_population']
     metrics: dict[str, float | None]
     contributions: list[dict[str, str | float | None]]
     prediction_checks: list[dict[str, str | float | bool | None]]
@@ -304,6 +304,8 @@ def validate_type(value, kind, location='$'):
 def validate(name, value):
     validate_type(value, CONTRACTS[name])
     if name == 'eval_ledger':
+        if value['seed'] < 0 or min(value['warmup_instructions'], value['roi_instructions']) <= 0:
+            raise ValueError('Invalid measurement seed/window')
         ids = [p['id'] for p in value['points']]
         population = value['population']
         if len(ids) != len(set(ids)) or len(population) != len(set(population)):
@@ -320,7 +322,7 @@ def validate(name, value):
                 # boundaries. The auditor binds the actual count to both dumps
                 # and the fixed 20M/40M CPU parameters.
                 if not point['instructions'] or point['instructions'] < 0 or not point['cycles'] or point['cycles'] < 0:
-                    raise ValueError('Successful formal point needs native 20M ROI')
+                    raise ValueError('Successful formal point needs positive native ROI')
                 if point['returncode'] != 0 or point['difftest_failures'] != 0:
                     raise ValueError('Successful point needs zero returncode and DiffTest failures')
     return value

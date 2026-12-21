@@ -298,7 +298,7 @@ def render(summary, review_passed=None):
         'xs-perf、统一数据库工具源码、warmup_fingerprint 和原 GEM5/Phase3 工作区均只读复用。原库通过 SQLite backup 复制后持久化到 data/performance.sqlite，保留原 18 表，幂等新增两张论文表。数据库不进入 Git。\n\n'
         '本次论文研究、规格、隔离源码和构建先通过角色接口及 builder 准备；当前 MVP flow 配置的前两阶段验证规格并冻结构建身份，随后自动执行 Gate1、评估、诊断、适配和终审。\n\n'
         '```bash\nexport PYTHONPATH="$PWD/src"\nexport PYTHONDONTWRITEBYTECODE=1\npython3 -m unittest discover -s tests -v\npython3 -m xs_paper_flow query Hawkeye\npython3 -m xs_paper_flow flow --config experiments/hawkeye/flow_config.json --state ~/.tmp/xs-paper-flow-mvp-20261201/flow/state.json\n```\n\n'
-        '流程可断点恢复。每个正式点使用原生 20M warmup+20M ROI、seed=1、单核 DiffTest/mem-dedup/TEA/DIP ON。CPU busy≤70%、可用内存≥100GiB、每节点 GEM5≤24、任务总数≤64，编译≤32；node035 被代码拒绝。哈希准备中的 worker 同样预留槽位。每点独立 m5out/dramsim3。\n\n')
+        '流程可断点恢复。每个正式点使用原生 20M warmup+20M ROI、seed=1、单核 DiffTest/mem-dedup/TEA/DIP ON。CPU busy≤70%、可用内存≥100GiB、每节点 GEM5≤24、任务总数≤64，编译≤32；禁止节点由实际环境策略拒绝。哈希准备中的 worker 同样预留槽位。每点独立 m5out/dramsim3。\n\n')
     out += '## 冻结身份与默认 OFF\n\n'
     out += '初始冻结记录见 baselines/registry.json；最新 xs-dev 加已验证模拟器优化的 port_manifest 记录空 cherry 和来源。全部性能分数直接配对新二进制 OFF；旧二进制只用于功能等价验证。\n\n'
     out += table(['字段', '实值'], [[k, identity[k]] for k in ('git_sha', 'binary_sha256', 'ref_sha256', 'config_script_sha256', 'profile_sha256', 'restorer_sha256')])
@@ -432,6 +432,8 @@ def xs_perf_report():
 
 def ensure_cleanup(node=None):
     if node is None:
+        if not runner.NODES:
+            raise ValueError('Configure an allowed node before cleanup')
         node = runner.NODES[0]
     if node in runner.FORBIDDEN_NODES or node not in runner.NODES:
         raise ValueError(f'Node {node!r} is forbidden or not in permitted compute pool')

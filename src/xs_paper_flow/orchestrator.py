@@ -117,6 +117,10 @@ def run(config_path, state_path, approve_spec=False, *, explore=False):
         for index, stage in enumerate(config['stages']):
             if stage['name'] in state['completed']:
                 check_stage(stage, workspace)
+                hashes = {item['path']: sha256(workspace / item['path']) for item in stage['evidence']}
+                previous = state.get('completed_evidence', {}).get(stage['name'])
+                if previous is not None and previous != hashes:
+                    raise ValueError('Completed stage evidence changed: ' + stage['name'])
                 continue
             if explore and stage['name'] == 'audit_report':
                 state.update(status='exploration_complete', current_stage=None)
@@ -141,6 +145,7 @@ def run(config_path, state_path, approve_spec=False, *, explore=False):
                 state.update(status='blocked', error=str(exc))
                 save(state_path, state)
                 raise
+            state.setdefault('completed_evidence', {})[stage['name']] = {item['path']: sha256(workspace / item['path']) for item in stage['evidence']}
             state['completed'].append(stage['name'])
             save(state_path, state)
         final = config['stages'][-1]

@@ -64,6 +64,7 @@ def _advice(rows, score, full):
 
 
 def markdown(config, spec, results, population, audited=False, missing=()):
+    suite_name = _text(config.get('suite_name', 'Benchmark suite'))
     groups = group_scores(results)
     if not groups:
         raise ValueError('No measured candidates')
@@ -85,13 +86,13 @@ def markdown(config, spec, results, population, audited=False, missing=()):
         if value is None:
             headline = '无法计算套件收益。'
         else:
-            headline = f'组内最高为 `{_text(top)}`，SPEC06 {_pct(value)}。'
+            headline = f'组内最高为 `{_text(top)}`，{suite_name} {_pct(value)}。'
             gains = math.fsum(max(0, p['spec_log_contribution']) for p in points)
             losses = math.fsum(max(0, -p['spec_log_contribution']) for p in points)
             if gains > 1e-12 and losses > 1e-12:
                 headline += f'负贡献为正贡献的 {losses/gains:.1%}（对数口径）。'
         out += [f"- **{label}**　{headline}{_advice(points, value, len(points) == population)}"]
-        tables += [f'### {label}', '', '| 候选 | SPEC06 | INT | FP | 主要正贡献点 | 主要负贡献点 |',
+        tables += [f'### {label}', '', f'| 候选 | {suite_name} | INT | FP | 主要正贡献点 | 主要负贡献点 |',
                    '|---|---:|---:|---:|---|---|']
         for v in names:
             metrics, rows = results[v]['metrics'], results[v]['contributions']
@@ -165,5 +166,10 @@ def from_archive(folder, output):
                 p['spec_log_contribution'] for p in rows)), abs_tol=1e-10):
             raise ValueError(f'Inconsistent performance contributions for {name}')
         results[name] = result
+    # The input dataset is optional when reading historical offline archives.
+    # Prefer the label saved together with the original diagnosis.
+    label_path = folder / 'report_context.json'
+    if label_path.is_file():
+        config['suite_name'] = load(label_path)['suite_name']
     body = markdown(config, spec, results, len(baseline['population']), missing=missing)
     return write_report(output or folder / 'paper_report.md', body)

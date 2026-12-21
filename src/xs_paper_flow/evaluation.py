@@ -9,21 +9,21 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import auditor, diagnostics, runner
+from . import auditor, diagnostics, runner, profile
 from .common import FAST_EVAL, ROOT, RUNTIME, check_population, load, save
 
 
 def refresh_dataset(dataset, baseline):
     result = deepcopy(dataset)
     rows = {p['id']: p for p in baseline['points'] if p['status'] == 'success'}
-    if set(rows) != set(baseline['population']) or len(rows) != 145:
-        raise ValueError('Fresh Full145 OFF baseline is required')
+    if set(rows) != set(baseline['population']):
+        raise ValueError('Complete OFF baseline for the frozen population is required')
     check_population(dataset, baseline['identity']['profile_sha256'])
     for p in result['points']:
         row = rows[p['id']]
         p['baseline_cpi'] = row['cycles'] / row['instructions']
         p['seconds'] = row['wall_seconds']
-    result['limitations'].append('A CPI and execution cost refreshed from this binary OFF; TEA vectors retain their declared historical selection scope.')
+    result.setdefault('limitations', []).append('A CPI and execution cost refreshed from this binary OFF; TEA vectors retain their declared historical selection scope.')
     return result
 
 
@@ -46,18 +46,19 @@ def _unexplained_winner(contributions, speedup_floor=.05, log_floor=.002):
     return max_speedup >= speedup_floor or pos_log >= log_floor
 
 
-def decision(tier, estimate, stress_gains, contributions):
+def decision(tier, estimate, stress_gains, contributions, policy=None):
+    policy = policy or profile.DEFAULT_SCREEN
     """Fractions, not percent points; separates candidate rejection from route abandonment."""
     if estimate is None:
         raise ValueError('Missing complete benchmark estimate for this tier')
-    winner_signal = _unexplained_winner(contributions)
+    winner_signal = _unexplained_winner(contributions, policy['winner_gain'], policy['winner_contribution'])
     if tier == 1:
-        stop = estimate < -.002 and not any(gain > 0 for gain in stress_gains)
+        stop = estimate < policy['tier1_loss'] and not any(gain > 0 for gain in stress_gains)
         route_status = (
             'continue_route_distill' if (stop and winner_signal)
             else ('reject_candidate' if stop else 'promote')
         )
-        return dict(action='diagnose' if stop else 'tier2', threshold=-.002,
+        return dict(action='diagnose' if stop else 'tier2', threshold=policy['tier1_loss'],
                     unexplained_winner=winner_signal, route_status=route_status,
                     reason='Tier1 loss with unexplained positive slice; diagnose winner before abandoning route'
                     if (stop and winner_signal)
@@ -65,20 +66,20 @@ def decision(tier, estimate, stress_gains, contributions):
     if tier == 2:
         positive = sum(max(0., p['spec_log_contribution']) for p in contributions)
         negative = -sum(min(0., p['spec_log_contribution']) for p in contributions)
-        cancellation = min(positive, negative) > .002 and abs(positive - negative) < .25 * max(positive, negative)
-        stop = estimate < 0 or cancellation
+        cancellation = min(positive, negative) > policy['cancellation_floor'] and abs(positive - negative) < policy['cancellation_fraction'] * max(positive, negative)
+        stop = estimate < policy['tier2_loss'] or cancellation
         route_status = (
             'continue_route_distill' if (stop and (winner_signal or cancellation))
             else ('reject_candidate' if stop else 'promote')
         )
-        return dict(action='diagnose' if stop else 'tier3', threshold=0.,
+        return dict(action='diagnose' if stop else 'tier3', threshold=policy['tier2_loss'],
                     positive_log_contribution=positive, negative_log_contribution=negative,
-                    cancellation_floor=.002, cancellation_net_fraction=.25,
+                    cancellation_floor=policy['cancellation_floor'], cancellation_net_fraction=policy['cancellation_fraction'],
                     cancellation_trigger=cancellation,
                     unexplained_winner=winner_signal, route_status=route_status,
                     reason='Tier2 regression or arithmetic cancellation' if stop else 'Tier2 nonnegative continuation')
     return dict(action='full_complete', threshold=None, unexplained_winner=winner_signal,
-                route_status='complete', reason='All 145 native Full points completed')
+                route_status='complete', reason='All frozen population points completed')
 
 
 def fast_eval(args, receipt):
@@ -92,23 +93,20 @@ def fast_eval(args, receipt):
 
 
 def funnel(spec, dataset_path, baseline_path, baseline_impl_path, candidate_path, impl_path, output,
-           nodes=runner.NODES, jobs=64):
+           nodes=runner.NODES, jobs=runner.MAX_POOL_JOBS):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     dataset, baseline = load(dataset_path), load(baseline_path)
     candidate = load(candidate_path)
     if baseline['identity']['binary_sha256'] != candidate['identity']['binary_sha256']:
         raise ValueError('Funnel cannot mix a frozen old binary baseline with a new candidate')
+    # Membership is decided using only the frozen dataset and prior knowledge.
+    # Refreshing timings must not reorder the registered sampling policy.
+    if candidate['tiers'] != runner.tier_plan(dataset):
+        raise ValueError('Candidate tiers differ from the frozen evaluation plan')
+    save(output / 'fast_plan.json', dict(tiers=candidate['tiers'], first_wave=candidate['tiers']['1']))
     dataset = refresh_dataset(dataset, baseline)
     save(output / 'dataset.json', dataset)
-    # The A-only point plan is bound before any new candidate result is read.
-    fast_eval(['plan-tier0', '--dataset', output / 'dataset.json', '--module', 'memory',
-               '--mode', 'screening', '--strategy', 'bm_stratified_weight', '--first-wave', '29',
-               '--screening-policy', 'score_neg_0.2pp', '--seed', '1', '--slots', str(jobs),
-               '--output', output / 'fast_plan.json'], output / 'fast_plan_receipt.json')
-    plan = load(output / 'fast_plan.json')
-    if set(plan['first_wave']) != set(candidate['tiers']['1']):
-        raise ValueError('Candidate Tier1 differs from the frozen A-only plan')
     baseline_impl, impl = load(baseline_impl_path), load(impl_path)
     stages = []
     for tier in (1, 2, 3):
@@ -129,18 +127,13 @@ def funnel(spec, dataset_path, baseline_path, baseline_impl_path, candidate_path
         stress = [(controls[n]['cycles'] / controls[n]['instructions']) /
                   (measured[n]['cycles'] / measured[n]['instructions']) - 1
                   for n in spec['stress_points'] if n in measured]
-        choice = decision(tier, metrics['delta_spec06'], stress, contributions)
-        result = dict(tier=tier, covered_points=len(measured), scope='full145' if tier == 3 else 'subset_estimate',
+        choice = decision(tier, metrics['delta_spec06'], stress, contributions, profile.screening(dataset))
+        result = dict(tier=tier, covered_points=len(measured), scope='full_population' if tier == 3 else 'subset_estimate',
              metrics=metrics, benchmark_ratios=ratios, contributions=contributions, stress_gains=stress,
              decision=choice, unique_gem5_jobs=len(candidate['launches']),
              duplicate_gem5_jobs=len(candidate['launches']) - len(set(candidate['launches'])), agent_auto_accept=False)
         save(output / f'tier{tier}.json', result)
         stages.append(result)
-        if tier == 1:
-            save(output / 'fast_results.json', {n: measured[n]['cycles'] / measured[n]['instructions'] for n in names})
-            fast_eval(['stream-decide', '--plan', output / 'fast_plan.json', '--results', output / 'fast_results.json',
-                       '--state', output / 'fast_state.json', '--mode', 'screening', '--tiered'],
-                      output / 'fast_decide_receipt.json')
         if choice['action'] in ('diagnose', 'full_complete'):
             break
     summary = dict(run_id=candidate['run_id'], tiers=stages, final_tier=stages[-1]['tier'],

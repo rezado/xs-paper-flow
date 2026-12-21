@@ -19,15 +19,19 @@ import time
 
 from .common import ARCHIVE, ROOT, RUNTIME, check_population, digest, fast_eval_imports, load, save, sha256
 from .schemas import validate
+from . import common, profile
 
-FORBIDDEN_NODES = ('node033', 'node035')
-NODES = (
-    'node029', 'node030', 'node031', 'node032',
-    'node034', 'node036', 'node037', 'node038',
-    'node039', 'node040', 'node041', 'node042',
-)
-MAX_NODE_JOBS = 24
-MAX_POOL_JOBS = 240
+def _names(key):
+    value = common.environment().get(key, [])
+    return tuple(value.replace(',', ' ').split() if isinstance(value, str) else value)
+
+
+FORBIDDEN_NODES = _names('XS_FORBIDDEN_NODES')
+NODES = tuple(n for n in _names('XS_NODES') if n not in FORBIDDEN_NODES)
+MAX_NODE_JOBS = int(common.environment().get('XS_MAX_NODE_JOBS', 24))
+MAX_POOL_JOBS = int(common.environment().get('XS_MAX_JOBS', 64))
+MAX_CPU_BUSY = float(common.environment().get('XS_MAX_CPU_BUSY', .70))
+MIN_AVAILABLE_GIB = float(common.environment().get('XS_MIN_AVAILABLE_GIB', 100))
 PROBE = '''import json,os,time
 from pathlib import Path
 task_root=str(Path(os.environ.get('XS_RUNTIME_DIR', __TASK_RUNTIME__)).expanduser().resolve())
@@ -69,7 +73,7 @@ def task_slots(snapshots):
 
 def probe(node):
     if node in FORBIDDEN_NODES or node not in NODES:
-        raise ValueError(f'Node {node!r} is forbidden or not in permitted compute pool (node033 and node035 are never permitted)')
+        raise ValueError(f'Node {node!r} is not in the configured allowed compute pool; forbidden: {FORBIDDEN_NODES}')
     try:
         p = subprocess.run(['ssh', '-oBatchMode=yes', '-oControlMaster=no', '-oControlPath=none', '-oConnectTimeout=10', node,
                             'python3 -'], input=PROBE, text=True, capture_output=True, timeout=25)
@@ -79,40 +83,20 @@ def probe(node):
         return dict(node=node, admitted=False, error=p.stderr)
     value = json.loads(p.stdout)
     value.update(node=node, sampled_at=time.time())
-    value['admitted'] = (value['cpu_busy'] <= .70 and value['available_gib'] >= 100
-                         and reserved_slots(value) < 24)
+    value['admitted'] = (value['cpu_busy'] <= MAX_CPU_BUSY and value['available_gib'] >= MIN_AVAILABLE_GIB
+                         and reserved_slots(value) < MAX_NODE_JOBS)
     return value
 
 
 def probe_all(nodes=NODES):
+    if not nodes:
+        raise ValueError('Configure XS_NODES before scheduling')
     with ThreadPoolExecutor(max_workers=len(nodes)) as pool:
         return list(pool.map(probe, nodes))
 
 
 def tier_plan(dataset):
-    """Reuse A-only ai_fast_eval ranking; extend with one point per missing input.
-
-    Tier 1 is exactly bm_stratified_weight's 29-BM prefix. Tier 2 includes
-    every one of the 55 workloads, so the 26 additions cannot be a plain
-    benchmark-balanced 55-point prefix. No candidate outcomes enter selection.
-    """
-    fast_eval_imports()
-    from warmup_fp.ai_fast_eval.coreset_ranker import rank_coreset
-    from warmup_fp.ai_fast_eval.dataset import Point, coefficients
-    points = [Point(**p) for p in dataset['points']]
-    if (len(points), len({p.workload for p in points}), len({p.benchmark for p in points})) != (145, 55, 29):
-        raise ValueError('Formal population must be 145 points / 55 inputs / 29 BMs')
-    first = rank_coreset(points, [], '__unseen__', [], 'bm_stratified_weight', 29, 1)['first_wave']
-    lookup, coefs = {p.id: p for p in points}, coefficients(points)
-    covered = {lookup[n].workload for n in first}
-    second = [max((p for p in points if p.workload == wl), key=lambda p: (coefs[p.id], p.id)).id
-              for wl in sorted({p.workload for p in points} - covered)]
-    selected = set(first + second)
-    third = [p.id for p in sorted(points, key=lambda p: (-p.seconds, p.id)) if p.id not in selected]
-    tiers = {'1': first, '2': first + second, '3': first + second + third}
-    if [len(tiers[str(i)]) for i in (1, 2, 3)] != [29, 55, 145]:
-        raise ValueError('Tier population mismatch')
-    return tiers
+    return profile.plan(dataset)
 
 
 def pending(ledger, tier):
@@ -124,9 +108,8 @@ def pending(ledger, tier):
 
 def new_ledger(paper_id, variant, identity, dataset, args, allowed):
     value = dict(schema_version=1, paper_id=paper_id,
-                 run_id='paperflow-' + variant + '-' + digest([identity, args])[:16],
-                 variant=variant, identity=identity, seed=1, warmup_instructions=20000000,
-                 roi_instructions=20000000, difftest=True, mem_dedup=True, tea=True, dip=True,
+                 run_id='paperflow-' + variant + '-' + digest([paper_id, identity, args, profile.identity(dataset)])[:16],
+                 variant=variant, identity=identity, **profile.measurement(dataset), difftest=True, mem_dedup=True, tea=True, dip=True,
                  parameter_args=args, declared_config_changes=allowed,
                  population=[p['id'] for p in dataset['points']], tiers=tier_plan(dataset),
                  points=[], launches=[], summary={'delta_spec06': None, 'delta_specint': None,
@@ -152,19 +135,23 @@ def parse_stats(path):
     return result
 
 
-def native_denominators(path, cpu):
+def native_denominators(path, cpu, measurement=None):
+    m = measurement or profile.DEFAULT_MEASUREMENT
+    warmup, roi = m['warmup_instructions'], m['roi_instructions']
     blocks = re.findall(r'Begin Simulation Statistics(.*?)End Simulation Statistics',
                         Path(path).read_text(), re.S)
     found = [re.search(r'^' + re.escape(cpu) + r'\.committedInsts\s+(\d+)', b, re.M) for b in blocks]
     if any(m is None for m in found):
         raise ValueError('Missing native retired-instruction denominator')
     counts = [int(m[1]) for m in found]
-    if len(counts) != 2 or counts[0] < 20000000 or sum(counts) < 40000000 or counts[1] <= 0:
+    if len(counts) != 2 or counts[0] < warmup or sum(counts) < warmup + roi or counts[1] <= 0:
         raise ValueError('Native warmup/terminal retirement counts do not close: ' + str(counts))
     return counts
 
 
-def validate_native_ini(path):
+def validate_native_ini(path, measurement=None):
+    m = measurement or profile.DEFAULT_MEASUREMENT
+    warmup, roi = m['warmup_instructions'], m['roi_instructions']
     ini = configparser.ConfigParser(interpolation=None)
     ini.optionxform = str
     ini.read(path)
@@ -175,8 +162,8 @@ def validate_native_ini(path):
     for key in ('enable_difftest', 'enable_mem_dedup', 'enableTea', 'enableDip'):
         if not ini.getboolean(cpu, key):
             raise ValueError('Required native flag disabled: ' + key)
-    if ini.getint(cpu, 'warmupInstCount') != 20000000 or ini.getint(cpu, 'max_insts_any_thread') != 40000000:
-        raise ValueError('Expected native 20M warmup + 20M ROI')
+    if ini.getint(cpu, 'warmupInstCount') != warmup or ini.getint(cpu, 'max_insts_any_thread') != warmup + roi:
+        raise ValueError('Native window differs from frozen measurement')
     return cpu
 
 
@@ -195,21 +182,23 @@ def worker(job):
                                     ('config_script', 'config_script_sha256')]:
             if sha256(identity[path_key]) != identity[hash_key]:
                 raise ValueError('Worker identity mismatch: ' + path_key)
-        if sha256(ARCHIVE / 'gcpt/gcpt.bin') != identity['restorer_sha256']:
+        if sha256(common.restorer_path()) != identity['restorer_sha256']:
             raise ValueError('Worker restorer identity mismatch')
         checkpoint = job['checkpoint']
         checkpoint_hash = sha256(checkpoint)
         m5out = out / 'm5out'
         (m5out / 'dramsim3').mkdir(parents=True, exist_ok=True)
         driver = out / 'driver.py'
-        driver.write_text('import runpy,sys\nfrom _m5 import core\ncore.seedRandom(1)\n'
+        m = job.get('measurement', profile.DEFAULT_MEASUREMENT)
+        driver.write_text(f'import runpy,sys\nfrom _m5 import core\ncore.seedRandom({m["seed"]})\n'
                           + f'sys.path.insert(0, {str(Path(identity["config_script"]).parent.parent)!r})\n'
                           + f'runpy.run_path({identity["config_script"]!r}, run_name="__m5_main__")\n')
         command = [identity['binary'], '--outdir=' + str(m5out), str(driver),
                    '--generic-rv-cpt=' + checkpoint, '--difftest-ref-so=' + identity['ref'],
-                   '--gcpt-restorer=' + str(ARCHIVE / 'gcpt/gcpt.bin'),
+                   '--gcpt-restorer=' + str(common.restorer_path()),
                    '--enable-difftest', '--enable-mem-dedup', '--enable-tea', '--enable-dip',
-                   '--warmup-insts-no-switch=20000000', '--maxinsts=40000000', *job['parameter_args']]
+                   f'--warmup-insts-no-switch={m["warmup_instructions"]}',
+                   f'--maxinsts={m["warmup_instructions"] + m["roi_instructions"]}', *job['parameter_args']]
         save(out / 'launch.json', dict(command=command, job=job, started_at=time.time(),
              pid=os.getpid(), hostname=os.uname().nodename, checkpoint_sha256=checkpoint_hash))
         start = time.monotonic()
@@ -234,7 +223,9 @@ def classify(record, out):
     """Classify immutable raw evidence, also used after parser corrections."""
     record = dict(record, status='failed', instructions=None, cycles=None, counters={})
     m5out = out / 'm5out'
-    command = load(out / 'launch.json')['command']
+    launch = load(out / 'launch.json')
+    command = launch['command']
+    m = launch.get('job', {}).get('measurement', profile.DEFAULT_MEASUREMENT)
     error = None
     try:
         logtext = (out / 'run.log').read_text(errors='replace')
@@ -242,8 +233,8 @@ def classify(record, out):
         record['difftest_failures'] = failures
         ini, stats = m5out / 'config.ini', m5out / 'stats.txt'
         record.update(ini=str(ini), ini_sha256=sha256(ini), stats=str(stats), stats_sha256=sha256(stats))
-        cpu = validate_native_ini(ini)
-        native_denominators(stats, cpu)
+        cpu = validate_native_ini(ini, m)
+        native_denominators(stats, cpu, m)
         counts = parse_stats(stats)
         n, cycles = counts[cpu + '.committedInsts'], counts[cpu + '.numCycles']
         key_counts = {key: value for key, value in counts.items()
@@ -287,6 +278,16 @@ def revalidate(out):
 SSH = ['ssh', '-oBatchMode=yes', '-oControlMaster=no', '-oControlPath=none', '-oConnectTimeout=10']
 
 
+def remote_environment():
+    # Explicitly carry local runtime policy to remote processes; SSH does not
+    # forward arbitrary environment variables and an empty node pool is denied.
+    return dict(XS_NODES=' '.join(NODES), XS_FORBIDDEN_NODES=' '.join(FORBIDDEN_NODES),
+                XS_CHECKPOINT_ARCHIVE=str(common.ARCHIVE), XS_RESTORER=str(common.restorer_path()),
+                XS_RUNTIME_DIR=str(RUNTIME), XS_MAX_JOBS=str(MAX_POOL_JOBS),
+                XS_MAX_NODE_JOBS=str(MAX_NODE_JOBS), XS_MAX_CPU_BUSY=str(MAX_CPU_BUSY),
+                XS_MIN_AVAILABLE_GIB=str(MIN_AVAILABLE_GIB))
+
+
 def submit(node, job):
     # A short connection starts a detached worker; worker.lock + launch.json
     # prevent an ambiguous SSH acknowledgement from launching GEM5 twice.
@@ -295,12 +296,12 @@ def submit(node, job):
     script = """import json,os,subprocess,sys
 from pathlib import Path
 job=json.loads(sys.argv[1]); out=Path(job['output']); out.mkdir(parents=True,exist_ok=True)
-env=dict(os.environ,PYTHONPATH=sys.argv[2],PYTHONDONTWRITEBYTECODE='1')
+env=dict(os.environ,**json.loads(sys.argv[3]),PYTHONPATH=sys.argv[2],PYTHONDONTWRITEBYTECODE='1')
 with (out/'worker.log').open('a') as log:
  p=subprocess.Popen(['python3','-m','xs_paper_flow.runner','worker','--job',sys.argv[1]],env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
 print(json.dumps(dict(worker_pid=p.pid)))
 """
-    command = ['python3', '-c', script, json.dumps(job), str(ROOT / 'src')]
+    command = ['python3', '-c', script, json.dumps(job), str(ROOT / 'src'), json.dumps(remote_environment())]
     try:
         result = subprocess.run([*SSH, node, shlex.join(command)], capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired as exc:
@@ -333,11 +334,10 @@ print(json.dumps(states))
     return json.loads(result.stdout)
 
 
-def point_job(ledger, name, out):
-    files = list((ARCHIVE / 'checkpoint' / name).glob('*_memory_.*'))
-    if len(files) != 1:
-        raise ValueError('Checkpoint not uniquely identified: ' + name)
-    return dict(id=name, checkpoint=str(files[0]), identity=ledger['identity'],
+def point_job(ledger, name, out, dataset=None):
+    checkpoint = common.checkpoint_path(name, dataset)
+    return dict(id=name, checkpoint=str(checkpoint), identity=ledger['identity'],
+                measurement={k: ledger[k] for k in profile.DEFAULT_MEASUREMENT},
                 parameter_args=ledger['parameter_args'], output=str(out))
 
 
@@ -348,7 +348,7 @@ def start_detached_points(ledger_path, names, nodes=NODES):
     retain their own ledger and are later collected with evaluate(), without
     launching any of them again. The normal controller counts pending workers.
     """
-    if not set(nodes) <= set(NODES):
+    if not nodes or not set(nodes) <= set(NODES):
         raise ValueError('Disallowed node')
     RUNTIME.mkdir(parents=True, exist_ok=True)
     with (RUNTIME / 'scheduler.lock').open('w') as lock:
@@ -367,7 +367,7 @@ def start_detached_points(ledger_path, names, nodes=NODES):
                 for sample in snapshots:
                     stream.write(json.dumps(sample) + '\n')
             available = [s for s in snapshots if s['node'] in nodes and s['admitted']]
-            if task_slots(snapshots) >= 64 or not available:
+            if task_slots(snapshots) >= MAX_POOL_JOBS or not available:
                 raise RuntimeError('No compliant slot for detached Gate1 point')
             node = min(available, key=lambda s: (reserved_slots(s), s['cpu_busy']))['node']
             out = root / name
@@ -385,11 +385,11 @@ def start_detached_points(ledger_path, names, nodes=NODES):
         return ledger
 
 
-def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=64, selected=None):
+def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=MAX_POOL_JOBS, selected=None):
     if not 1 <= max_jobs <= MAX_POOL_JOBS:
         raise ValueError(f'Total concurrency must be between 1 and {MAX_POOL_JOBS}')
-    if not set(nodes) <= set(NODES):
-        raise ValueError('Disallowed node (node033 and node035 are never permitted)')
+    if not nodes or not set(nodes) <= set(NODES):
+        raise ValueError(f'Disallowed node; allowed={NODES}, forbidden={FORBIDDEN_NODES}')
     ledger_path = Path(ledger_path)
     RUNTIME.mkdir(parents=True, exist_ok=True)
     with (RUNTIME / 'scheduler.lock').open('w') as lock:
@@ -431,15 +431,13 @@ def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=64, selected=None
                         validate('eval_ledger', ledger)
                         save(ledger_path, ledger)
                         print(json.dumps(dict(id=name, node=node, status=result['status'], active=len(active))), flush=True)
-                        if result['status'] != 'success':
-                            queue.clear()
                     elif state['busy']:
                         missing.pop(name, None)
                     elif not state['launched']:
                         sample = samples[node]
                         total = task_slots(snapshots)
                         if sample.get('admitted') and total < max_jobs:
-                            submit(node, point_job(ledger, name, out))
+                            submit(node, point_job(ledger, name, out, dataset))
                     else:
                         missing[name] = missing.get(name, 0) + 1
                         if missing[name] >= 2:
@@ -449,7 +447,6 @@ def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=64, selected=None
                                     p['status'] = 'failed'
                             save(out / 'interruption.json', dict(error='Launched worker disappeared without completion receipt', measured=False))
                             del active[name]
-                            queue.clear()
                             save(ledger_path, ledger)
             if queue and len(active) < max_jobs:
                 occupied = max(len(active), task_slots(snapshots))
@@ -458,15 +455,15 @@ def evaluate(ledger_path, dataset, tier, nodes=NODES, max_jobs=64, selected=None
                     sample = samples[node]
                     if not sample['admitted']:
                         continue
-                    slots = min(24 - reserved_slots(sample),
-                                24 - sum(n == node for n in active.values()),
+                    slots = min(MAX_NODE_JOBS - reserved_slots(sample),
+                                MAX_NODE_JOBS - sum(n == node for n in active.values()),
                                 available_slots, len(queue))
                     available_slots -= slots
                     for _ in range(slots):
                         name = queue.pop(0)
                         out = local_root / name
                         out.mkdir(parents=True, exist_ok=True)
-                        job = point_job(ledger, name, out)
+                        job = point_job(ledger, name, out, dataset)
                         ledger['launches'].append(name)
                         ledger['points'].append(dict(id=name, status='running', node=node,
                              returncode=None, instructions=None, cycles=None, difftest_failures=None,

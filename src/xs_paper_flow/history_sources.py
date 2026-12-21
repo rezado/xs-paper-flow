@@ -184,7 +184,7 @@ def collect(config, cache_dir, refresh=False, offline=False):
         prod = old
     elif not offline:
         cache.write_text(json.dumps(prod, ensure_ascii=False, separators=(',', ':')) + '\n')
-    return dict(production=prod, archives=archives(Path(config['dashboard_data'])),
+    return dict(production=prod, production_host=host, archives=archives(Path(config['dashboard_data'])),
                 paper=read_db(Path(config['paper_db']), 'GEM5'),
                 gem5_git=git_metadata(Path(config['gem5_repo'])),
                 experiment_summary=json.loads(Path(config['experiment_summary']).read_text())

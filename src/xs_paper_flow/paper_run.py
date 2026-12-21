@@ -4,9 +4,10 @@ from itertools import combinations
 import os
 from pathlib import Path
 import re
+import subprocess
 from urllib.parse import unquote, urlsplit
 
-from . import auditor, diagnostics, evaluation, orchestrator, paper_report, runner
+from . import auditor, diagnostics, evaluation, orchestrator, paper_report, runner, baseline as mainline, profile
 from .common import ROOT, digest, environment, load, save, sha256
 from .schemas import validate
 
@@ -34,11 +35,14 @@ def _config(experiment):
             variants[name].setdefault(key, [])
     config['variants'] = variants
     config.setdefault('nodes', list(runner.NODES))
-    config.setdefault('max_jobs', 64)
+    config.setdefault('max_jobs', runner.MAX_POOL_JOBS)
+    config.setdefault('baseline_policy', 'latest_mainline')
+    if config['baseline_policy'] not in ('latest_mainline', 'explicit_ledger'):
+        raise ValueError('Unknown baseline policy')
     config.setdefault('common_args', [])
-    config.setdefault('config_script', 'configs/example/kmhv3.py')
+    config.setdefault('config_script', environment().get('XS_CONFIG_SCRIPT'))
     config.setdefault('query', config['title'])
-    if not config['nodes'] or any(n in runner.FORBIDDEN_NODES or n not in runner.NODES for n in config['nodes']):
+    if any(n in runner.FORBIDDEN_NODES or n not in runner.NODES for n in config['nodes']):
         raise ValueError('Nodes must belong to the permitted runner pool')
     for name in config['variants']:
         if not name or Path(name).name != name or name in ('.', '..'):
@@ -75,7 +79,7 @@ def init_paper(config):
     experiment = Path(config['experiment_dir'])
     stored = dict(supplied, paper_id=config['paper_id'], title=config['title'],
                   subsystem=config['subsystem'], experiment_dir=_portable(experiment),
-                  use_history_db=config['use_history_db'], agent_auto_accept=False)
+                  use_history_db=config['use_history_db'], baseline_policy=config['baseline_policy'], agent_auto_accept=False)
     if 'variants' in supplied:
         stored['variants'] = config['variants']
     if not config['use_history_db']:
@@ -150,6 +154,8 @@ def start(request):
 实验配置：{_portable(experiment / 'experiment.json')}
 
 按 prompts/ai_entrypoint.md 探索论文在当前基线上的净性能收益。区分原论文、适配和新假设。
+实施前执行 `xs-paper-flow baseline --experiment {_portable(experiment / 'experiment.json')} --repository <upstream-checkout>`；
+默认选择远端默认主线并冻结实际 SHA。后续构建使用该回执的 revision，不在每轮刷新。
 补齐环境与候选后可执行：
 
 ```bash
@@ -181,6 +187,31 @@ def prior(config):
     return context
 
 
+def prepare_baseline(experiment, repository=None, remote=None, ref=None):
+    config = _config(experiment)
+    repository = repository or config.get('worktree')
+    if not repository:
+        raise ValueError('Specify the upstream repository checkout via --repository')
+    return mainline.prepare(repository, Path(config['experiment_dir']) / 'baseline_receipt.json',
+                            remote or config.get('baseline_remote'), ref or config.get('baseline_ref'))
+
+
+def frozen_inputs(config):
+    """Bind immutable inputs, not progress receipts or changing output paths."""
+    experiment = Path(config['experiment_dir'])
+    data = load(config['dataset'])
+    relevant = {k: config.get(k) for k in (
+        'paper_id', 'target', 'baseline_variant', 'variants', 'common_args',
+        'config_script', 'baseline_policy', 'worktree')}
+    return dict(config_sha256=digest(relevant), dataset_sha256=sha256(config['dataset']),
+                profile_policy_sha256=profile.identity(data),
+                baseline_ledger_sha256=sha256(config['baseline_ledger']),
+                spec_sha256=sha256(experiment / 'paper_spec.json'),
+                build_info_sha256=sha256(config['build_info']),
+                baseline_receipt_sha256=sha256(experiment / 'baseline_receipt.json')
+                    if (experiment / 'baseline_receipt.json').is_file() else None)
+
+
 def freeze(config):
     info = load(config['build_info'])
     receipt = load(info['build_receipt'])
@@ -188,7 +219,32 @@ def freeze(config):
         raise ValueError('A successful build and production unit tests are required')
     initial = validate('eval_ledger', load(config['baseline_ledger']))
     identity = dict(initial['identity'])
-    script = Path(config['worktree']) / config['config_script']
+    if config['baseline_policy'] == 'latest_mainline':
+        pin_file = Path(config['experiment_dir']) / 'baseline_receipt.json'
+        if not pin_file.is_file():
+            raise ValueError('Resolve and freeze latest mainline before implementation: xs-paper-flow baseline')
+        pin = load(pin_file)
+        revision = pin['revision']
+        if initial['identity']['git_sha'] != revision or info.get('base_git_sha') != revision:
+            raise ValueError('Build and original OFF ledger must use the frozen mainline revision')
+        subprocess.run(['git', '-C', config['worktree'], 'merge-base', '--is-ancestor',
+                        revision, info['git_sha']], check=True)
+        identity['source_base_git_sha'] = revision
+    inputs = frozen_inputs(config)
+    binding = Path(config['experiment_dir']) / 'frozen_inputs.json'
+    if binding.exists() and load(binding) != inputs:
+        raise ValueError('Frozen inputs changed; create a new experiment/round instead of overwriting evidence')
+    if config['baseline_policy'] == 'latest_mainline':
+        from .common import check_population
+        check_population(load(config['dataset']), initial['identity']['profile_sha256'])
+    script_name = config['config_script'] or info.get('config_script')
+    if not script_name:
+        original = Path(initial['identity']['config_script']).resolve()
+        upstream_root = Path(mainline.git(original.parent, 'rev-parse', '--show-toplevel'))
+        script_name = str(original.relative_to(upstream_root))
+    script = (Path(config['worktree']) / script_name).resolve()
+    if not script.is_relative_to(Path(config['worktree']).resolve()):
+        raise ValueError('Select a config script within the isolated implementation worktree')
     identity.update(git_sha=info['git_sha'], binary=info['binary'], binary_sha256=sha256(info['binary']),
                     config_script=str(script), config_script_sha256=sha256(script))
     dataset = load(config['dataset'])
@@ -205,11 +261,14 @@ def freeze(config):
         validate('impl_manifest', impl)
         if ledger_path.exists():
             existing = validate('eval_ledger', load(ledger_path))
+            if any(existing[k] != profile.measurement(dataset)[k] for k in profile.DEFAULT_MEASUREMENT) or existing['tiers'] != runner.tier_plan(dataset):
+                raise ValueError('Existing measurements use a different evaluation policy')
             if any(existing[k] != impl[k] for k in ('paper_id', 'variant', 'identity', 'parameter_args', 'declared_config_changes')):
                 raise ValueError('Existing measurements belong to another configuration; use a distinct variant')
         else:
             save(ledger_path, runner.new_ledger(config['paper_id'], variant, identity, dataset, args, allowed))
         save(impl_path, impl)
+    save(binding, inputs)
     return dict(status='frozen', variants=list(config['variants']), agent_auto_accept=False)
 
 
@@ -294,8 +353,9 @@ def diagnose(config):
             contexts[variant] = context
     if config.get('use_history_db') is True:
         save(experiment / 'diagnosis_history_context.json', dict(variants=contexts, agent_auto_accept=False))
+    save(experiment / 'report_context.json', dict(suite_name=dataset.get('suite_name', 'Benchmark suite')))
     paper_report.write_report(experiment / 'paper_report.md',
-        paper_report.markdown(config, spec, results, len(baseline['population'])))
+        paper_report.markdown(dict(config, suite_name=dataset.get('suite_name', 'Benchmark suite')), spec, results, len(baseline['population'])))
     return results
 
 
@@ -334,7 +394,7 @@ def finalize(config):
             failed_points=sum(p['status'] == 'failed' for p in ledger['points']),
             unique_gem5_jobs=len(set(ledger['launches'])),
             duplicate_gem5_jobs=len(ledger['launches']) - len(set(ledger['launches'])),
-            full_signoff=verdict['full_signoff'], metrics=metrics,
+            local_full_coverage=verdict['full_signoff'], ci_verified=False, full_signoff=False, metrics=metrics,
             tiers=load(funnel)['tiers'] if funnel.exists() else [],
             allocated_single_core_hours=sum(p['wall_seconds'] for p in ledger['points']) / 3600
                 if all(p['wall_seconds'] is not None for p in ledger['points']) else None)
@@ -346,25 +406,27 @@ def finalize(config):
         metrics = evaluation.marginal(dataset, ledgers[base], ledgers[a], ledgers[b], names)
         transitions.append(dict(before=a, after=b, common_scope_points=names, points=len(names), metrics=metrics))
     full = all(a['passed'] and a['full_signoff'] for a in audits.values())
+    # A completed local measurement is not a verified CI run. No implicit acceptance.
+    ci_verified = False
     best = paper_report.best_variant(results) if all(a['passed'] for a in audits.values()) else None
     summary = dict(paper_id=config['paper_id'], title=config['title'], subsystem=config['subsystem'],
         baseline_variant=base, identity=ledgers[base]['identity'], variants=variants,
         best_variant=best, benchmark_count=len({p['benchmark'] for p in dataset['points']}),
-        transitions=transitions, full_signoff=full,
-        verdict='candidate_requires_human_review' if full else 'subset_only_no_full_signoff',
+        transitions=transitions, local_full_coverage=full, ci_verified=ci_verified, full_signoff=False,
+        verdict='pending_official_ci' if full else 'subset_only_no_full_signoff',
         agent_auto_accept=False)
     save(experiment / 'experiment_summary.json', summary)
     save(experiment / 'mvp_summary.json', summary)
     verdict = dict(schema_version=1, paper_id=config['paper_id'], baseline_run_id=ledgers[base]['run_id'],
         candidate_run_id=ledgers[ordered[-1]]['run_id'], passed=all(a['passed'] for a in audits.values()),
-        full_signoff=full, checks={v: a['passed'] for v, a in audits.items()},
+        full_signoff=False, checks={v: a['passed'] for v, a in audits.items()},
         evidence=[str(_paths(config, v)[0] / 'audit_verdict.json') for v in ledgers],
         errors=[v + ': ' + e for v, a in audits.items() for e in a['errors']], agent_auto_accept=False)
     save(experiment / 'audit_verdict.json', validate('audit_verdict', verdict))
     if not verdict['passed']:
         raise ValueError('Final audit failed: ' + str(verdict['errors']))
     paper_report.write_report(experiment / 'paper_report.md', paper_report.markdown(
-        config, load(experiment / 'paper_spec.json'), results, len(ledgers[base]['population']), audited=True))
+        dict(config, suite_name=dataset.get('suite_name', 'Benchmark suite')), load(experiment / 'paper_spec.json'), results, len(ledgers[base]['population']), audited=True))
     return summary
 
 
@@ -385,6 +447,10 @@ def run_stage(experiment, stage):
             raise ValueError(f'{stage}: Missing {key} / 缺少 {key}，请补齐 experiment.json 或 XS_{key.upper()} / env.json')
     if stage not in ('spec', 'prior') and len(config['variants']) < 2:
         raise ValueError('Declare at least one candidate variant / 请在 variants 中补充 v1 等候选')
+    binding = Path(config['experiment_dir']) / 'frozen_inputs.json'
+    if stage in ('gate1', 'evaluate', 'diagnose', 'adapt', 'finalize'):
+        if not binding.is_file() or load(binding) != frozen_inputs(config):
+            raise ValueError('Frozen inputs changed; do not reuse the previous stage state')
     result = STAGES[stage](config)
     if stage in ('freeze', 'evaluate', 'diagnose'):
         save(Path(config['experiment_dir']) / (stage + '_receipt.json'), result)

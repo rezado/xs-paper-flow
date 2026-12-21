@@ -43,7 +43,8 @@ class GenericFlowTests(Fixture):
         settings = dict(paper_id='stride-prefetch-lite', title='Stride Prefetch Lite 合成论文',
             subsystem='l2_cache_prefetch', query='stride prefetch', experiment_dir=str(self.experiment),
             worktree=str(self.root), config_script='config_script', dataset=str(self.root / 'dataset.json'),
-            baseline_ledger=str(self.root / 'initial.json'), build_info=str(self.root / 'build_info.json'),
+            baseline_policy='explicit_ledger', baseline_ledger=str(self.root / 'initial.json'),
+            build_info=str(self.root / 'build_info.json'),
             variants=variants or dict(off={'args': []}, v1={'args': []}),
             history_db=str(self.root / 'missing.db'))
         save(self.root / 'settings.json', settings)
@@ -188,9 +189,20 @@ class GenericFlowTests(Fixture):
         config['variants']['lite']['args'] = ['--stride-depth=16']
         save(self.config_path, config)
         before = (self.experiment / 'lite/eval_ledger.json').read_bytes()
-        with self.assertRaisesRegex(ValueError, 'Existing measurements'):
+        with self.assertRaisesRegex(ValueError, 'Frozen inputs changed'):
             paper_run.run_stage(self.config_path, 'freeze')
         self.assertEqual(before, (self.experiment / 'lite/eval_ledger.json').read_bytes())
+
+    def test_ledger_path_does_not_opt_out_of_pinning_and_binding_is_required(self):
+        config = self.prepare()
+        implicit = dict(config)
+        del implicit['baseline_policy']
+        with self.assertRaisesRegex(ValueError, 'freeze latest mainline'):
+            paper_run.run_stage(implicit, 'freeze')
+        paper_run.run_stage(config, 'freeze')
+        (self.experiment / 'frozen_inputs.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'Frozen inputs changed'):
+            paper_run.run_stage(config, 'gate1')
 
     def test_forbidden_nodes_rejected_before_any_stage_or_initial_write(self):
         config = self.prepare()
@@ -212,11 +224,21 @@ class GenericFlowTests(Fixture):
                 paper_run.run_stage(self.config_path, 'gate1')
             config['variants']['v1']['observer_counters'] = ['system.cpu.stride.issued']
             save(self.config_path, config)
+            with self.assertRaisesRegex(ValueError, 'Frozen inputs changed'):
+                paper_run.run_stage(self.config_path, 'gate1')
+
+    def test_predeclared_observer_triggers(self):
+        config = self.prepare(dict(off={}, v1={'observer_counters': ['system.cpu.stride.issued']}))
+        self.populate(config)
+        with patch.object(runner, 'evaluate', side_effect=lambda path, *a: load(path)):
             self.assertTrue(paper_run.run_stage(self.config_path, 'gate1')['v1']['passed'])
-            observed = load(self.experiment / 'v1/gate1_observers.json')
-            self.assertGreater(observed['counters']['system.cpu.stride.issued'], 0)
-            config['variants']['v1']['observer_counters'] = ['missingMechanismCounter']
-            save(self.config_path, config)
+        observed = load(self.experiment / 'v1/gate1_observers.json')
+        self.assertGreater(observed['counters']['system.cpu.stride.issued'], 0)
+
+    def test_missing_predeclared_observer_fails(self):
+        config = self.prepare(dict(off={}, v1={'observer_counters': ['missingMechanismCounter']}))
+        self.populate(config)
+        with patch.object(runner, 'evaluate', side_effect=lambda path, *a: load(path)):
             with self.assertRaisesRegex(ValueError, 'observer'):
                 paper_run.run_stage(self.config_path, 'gate1')
         self.assertFalse(load(self.experiment / 'v1/gate1_audit.json')['passed'])

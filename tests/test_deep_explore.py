@@ -40,25 +40,25 @@ class DeepExploreFlowTests(unittest.TestCase):
         self.assertTrue(evidence['pg_delivery']['evidence_checks_passed'])
         self.assertFalse(evidence['pg_delivery']['passed'])
 
-    def test_forbidden_nodes_node033_and_node035_rejected_before_ssh(self):
-        self.assertNotIn('node033', runner.NODES)
-        self.assertNotIn('node035', runner.NODES)
-        self.assertEqual(len(runner.NODES), 12)
-        for bad in ('node033', 'node035'):
-            with patch('subprocess.run') as run:
-                with self.assertRaisesRegex(ValueError, 'node033.*node035'):
+    def test_configured_forbidden_nodes_rejected_before_ssh(self):
+        with (patch.object(runner, 'NODES', ('compute-a',)),
+              patch.object(runner, 'FORBIDDEN_NODES', ('denied-a','denied-b')),
+              patch('subprocess.run') as run):
+            for bad in ('denied-a','denied-b','unlisted'):
+                with self.assertRaises(ValueError):
                     runner.probe(bad)
-                with self.assertRaisesRegex(ValueError, 'node033.*node035'):
+                with self.assertRaises(ValueError):
                     runner.evaluate(None, None, 1, nodes=[bad])
-                run.assert_not_called()
+            run.assert_not_called()
 
     def test_mvp_defaults_use_permitted_compute_pool(self):
         self.assertEqual(mvp.NODES, list(runner.NODES))
         self.assertTrue(set(mvp.NODES).isdisjoint(runner.FORBIDDEN_NODES))
 
     def test_cleanup_uses_default_or_explicit_permitted_node(self):
-        for node in (None, 'node030'):
+        for node in (None, 'fixture-worker'):
             with (self.subTest(node=node), tempfile.TemporaryDirectory() as tmp,
+                  patch.object(runner, 'NODES', ('fixture-worker',)),
                   patch.object(reporting, 'EXPERIMENT', Path(tmp)),
                   patch('subprocess.run', return_value=subprocess.CompletedProcess(
                       [], 0, '{"applied": true}', '')) as run):

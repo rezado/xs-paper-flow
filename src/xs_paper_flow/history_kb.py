@@ -199,6 +199,7 @@ def _summaries(metrics, formula):
 
 
 def normalize(c, snapshot):
+    source_prefix = (snapshot['production_host'] + ':') if snapshot.get('production_host') else ''
     runs, commit_maps, curated = {}, {'RTL': dict(snapshot['production']['git']),
                                     'GEM5': dict(snapshot['gem5_git'])}, []
 
@@ -213,7 +214,7 @@ def normalize(c, snapshot):
     for database in snapshot['production']['databases'] + [snapshot['paper']]:
         is_paper = database is snapshot['paper']
         platform = 'RTL' if database['path'].endswith('/performance.sqlite') and not is_paper else 'GEM5'
-        source_path = database['path'] if is_paper else 'node030:' + database['path']
+        source_path = database['path'] if is_paper else source_prefix + database['path']
         source_id = _source(c, source_path, database['snapshot_at'], len(database['runs']),
             dict(commits=len(database['commits']), runs=len(database['runs']),
                  first_commit=min((r['commit_time'] for r in database['commits']), default=None),
@@ -270,13 +271,13 @@ def normalize(c, snapshot):
                        score_formula=r['score_formula_version']))), metrics)
     for inv in snapshot['production']['inventory']:
         manifest = inv['manifest']
-        _source(c, 'node030:' + inv['path'], snapshot['production']['snapshot_at'], manifest.get('run_count', 0),
+        _source(c, source_prefix + inv['path'], snapshot['production']['snapshot_at'], manifest.get('run_count', 0),
                 dict(files=inv['files'], manifest=manifest, update_summary=inv.get('update_summary'),
                      first_commit=min((r['commit_time'] for r in manifest.get('commits', [])), default=None),
                      last_commit=max((r['commit_time'] for r in manifest.get('commits', [])), default=None)),
                 '导出覆盖与数据库覆盖不同；重叠 run 不重复计数。gem5-weekly 是导入回执，不是新增测量。')
     for export in snapshot['production']['exports']:
-        source_id = _source(c, 'node030:' + export['path'], snapshot['production']['snapshot_at'], len(export['runs']),
+        source_id = _source(c, source_prefix + export['path'], snapshot['production']['snapshot_at'], len(export['runs']),
                             dict(dataset=export['dataset'],
                                  first_commit=min((r['commit_time'] for r in export['commits']), default=None),
                                  last_commit=max((r['commit_time'] for r in export['commits']), default=None)),
@@ -1042,7 +1043,7 @@ def main(argv=None):
             p.add_argument('--port', type=int, default=0)
             p.add_argument('--no-report', action='store_true')
         if command == 'build':
-            p.add_argument('--config', type=Path, default=ROOT / 'data/history_sources.json')
+            p.add_argument('--config', type=Path, default=ROOT / 'local/history_sources.json')
             mode = p.add_mutually_exclusive_group()
             mode.add_argument('--refresh', action='store_true', help='全量重新抽取；默认复用未变化的生产快照')
             mode.add_argument('--offline', action='store_true', help='只用此前已校验的稳定生产投影，完全不连接生产机')

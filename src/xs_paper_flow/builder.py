@@ -14,7 +14,8 @@ import sys
 import time
 
 from .common import ROOT, RUNTIME, load, save, sha256
-from .runner import NODES, PROBE, SSH, probe, reserved_slots
+from .runner import NODES, PROBE, SSH, probe, reserved_slots, MAX_NODE_JOBS, MAX_CPU_BUSY, MIN_AVAILABLE_GIB, remote_environment
+from .baseline import resolve
 
 
 def remote_build(settings):
@@ -39,8 +40,8 @@ def remote_build(settings):
         raise ValueError('Unexpected build directory')
     sample = json.loads(subprocess.check_output([sys.executable, '-c', PROBE], text=True))
     sample['node'] = os.uname().nodename.split('.')[0]
-    sample['admitted'] = (sample['node'] in NODES and sample['cpu_busy'] <= .70
-                          and sample['available_gib'] >= 100 and reserved_slots(sample) < 24)
+    sample['admitted'] = (sample['node'] in NODES and sample['cpu_busy'] <= MAX_CPU_BUSY
+                          and sample['available_gib'] >= MIN_AVAILABLE_GIB and reserved_slots(sample) < MAX_NODE_JOBS)
     if not sample['admitted']:
         raise ValueError('Build node no longer admitted: ' + str(sample))
     jobs = settings['jobs']
@@ -80,14 +81,19 @@ def remote_build(settings):
     return receipt
 
 
-def build(source, node, tag, unit_targets, base, jobs=32):
+def build(source, node, tag, unit_targets, base=None, jobs=32):
     source = Path(source).resolve()
     if node not in NODES or not 1 <= jobs <= 32:
         raise ValueError('Build requires an allowed node and at most 32 jobs')
-    if not source.name.startswith('GEM5-wt-paperflow-'):
-        raise ValueError('Only task-owned isolated worktrees can be built')
+    git_dir = subprocess.check_output(['git', '-C', str(source), 'rev-parse', '--git-dir'], text=True).strip()
+    common_dir = subprocess.check_output(['git', '-C', str(source), 'rev-parse', '--git-common-dir'], text=True).strip()
+    if git_dir == common_dir:
+        raise ValueError('Build only an explicitly isolated linked worktree')
     if subprocess.check_output(['git', '-C', str(source), 'status', '--porcelain'], text=True).strip():
         raise ValueError('Commit the reviewed source before freezing a build')
+    base = base or resolve(source)['revision']
+    base = subprocess.check_output(['git', '-C', str(source), 'rev-parse', base + '^{commit}'], text=True).strip()
+    subprocess.run(['git', '-C', str(source), 'merge-base', '--is-ancestor', base, 'HEAD'], check=True)
     sample = probe(node)
     if not sample['admitted']:
         raise ValueError('Node does not meet resource policy: ' + str(sample))
@@ -110,7 +116,7 @@ def build(source, node, tag, unit_targets, base, jobs=32):
     subprocess.run([*transfer, '--exclude=.git', '--exclude=data', '--exclude=__pycache__',
                     str(ROOT) + '/', node + ':' + str(ROOT) + '/'], check=True)
     subprocess.run([*transfer, str(attempt) + '/', node + ':' + str(attempt) + '/'], check=True)
-    command = ['env', 'PYTHONPATH=' + str(ROOT / 'src'), 'PYTHONDONTWRITEBYTECODE=1',
+    command = ['env', *[f'{k}={v}' for k,v in remote_environment().items()], 'PYTHONPATH=' + str(ROOT / 'src'), 'PYTHONDONTWRITEBYTECODE=1',
                'python3', '-m', 'xs_paper_flow.builder', '--remote', str(attempt / 'settings.json')]
     process = subprocess.run([*SSH, node, shlex.join(command)])
     subprocess.run([*transfer, node + ':' + str(attempt) + '/', str(attempt) + '/'], check=True)
@@ -136,16 +142,16 @@ def build(source, node, tag, unit_targets, base, jobs=32):
     save(attempt / 'ready.json', ready_payload)
     return dict(attempt=str(attempt), build_receipt=str(attempt / 'build.json'),
                 ready_receipt=str(attempt / 'ready.json'),
-                source_patch=str(attempt / 'source.patch'), binary=str(binary), git_sha=git_sha)
+                source_patch=str(attempt / 'source.patch'), binary=str(binary), git_sha=git_sha, base_git_sha=base)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--remote', type=Path)
     parser.add_argument('--source', type=Path)
-    parser.add_argument('--node', choices=NODES, default='node030')
+    parser.add_argument('--node', choices=NODES, default=NODES[0] if NODES else None)
     parser.add_argument('--tag')
-    parser.add_argument('--base', default='b54e9fed56de4df35523d1fa8d116aff44a32668')
+    parser.add_argument('--base', help='Frozen base SHA; resolves latest upstream default branch when omitted')
     parser.add_argument('--unit-targets', nargs='+')
     parser.add_argument('-j', '--jobs', type=int, default=32)
     parser.add_argument('--output', type=Path)

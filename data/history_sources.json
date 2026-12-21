@@ -1,10 +1,10 @@
 {
-  "production_host": "node030",
-  "production_root": "/nfs/home/share/wujiabin/xiangshan-dashboard",
-  "dashboard_data": "/nfs/home/wujiabin/work/XiangShan-Dashboard-internal/data",
-  "gem5_repo": "/nfs/home/wujiabin/work/GEM5",
-  "paper_db": "/nfs/home/wujiabin/work/xs-paper-flow/data/performance.sqlite",
-  "cache_dir": "/nfs/home/wujiabin/.tmp/paper-flow-v2-20261202/stream-h",
-  "report_dir": "/nfs/home/wujiabin/work/reports/paper-flow-mvp-20261201",
-  "experiment_summary": "/nfs/home/wujiabin/work/xs-paper-flow/experiments/hawkeye/mvp_summary.json"
+  "production_host": null,
+  "production_root": "local/dashboard",
+  "dashboard_data": "local/dashboard-data",
+  "gem5_repo": "../GEM5",
+  "paper_db": "data/performance.sqlite",
+  "cache_dir": ".tmp/history",
+  "report_dir": "reports/history",
+  "experiment_summary": null
 }

@@ -46,7 +46,7 @@ def main(argv=None):
     for flag in ('spec', 'dataset', 'baseline', 'baseline-impl', 'ledger', 'impl', 'output'):
         p.add_argument('--' + flag, type=Path, required=True)
     p.add_argument('--nodes', nargs='+', default=runner.NODES, choices=runner.NODES)
-    p.add_argument('--jobs', type=int, default=64)
+    p.add_argument('--jobs', type=int, default=runner.MAX_POOL_JOBS)
     for command in ('plan', 'evaluate', 'ingest', 'diagnose', 'audit'):
         p = sub.add_parser(command)
         p.add_argument('--dataset', type=Path, required=True)
@@ -58,7 +58,7 @@ def main(argv=None):
         if command == 'evaluate':
             p.add_argument('--tier', type=int, choices=(1, 2, 3), required=True)
             p.add_argument('--nodes', nargs='+', default=runner.NODES, choices=runner.NODES)
-            p.add_argument('--jobs', type=int, default=64)
+            p.add_argument('--jobs', type=int, default=runner.MAX_POOL_JOBS)
             p.add_argument('--points', nargs='+', help='Explicit Gate1 points; formal runs are reused by later tiers')
         if command == 'ingest':
             p.add_argument('--db', type=Path, default=ROOT / 'data/performance.sqlite')
@@ -110,6 +110,16 @@ def main(argv=None):
         p.add_argument('--' + field)
     p.add_argument('--id', dest='paper_id')
     p.add_argument('--with-history-db', dest='use_history_db', action='store_true', default=None)
+    p = sub.add_parser('baseline', help='Fetch and pin the upstream mainline for a new experiment')
+    p.add_argument('--experiment', type=Path, required=True)
+    p.add_argument('--repository', type=Path)
+    p.add_argument('--remote')
+    p.add_argument('--ref')
+    p = sub.add_parser('research', help='Register a hypothesis or record a measured research round')
+    p.add_argument('--experiment-dir', type=Path, required=True)
+    p.add_argument('--proposal', type=Path)
+    p.add_argument('--result', type=Path)
+    p.add_argument('--budget', type=int)
     p = sub.add_parser('paper-stage')
     p.add_argument('--experiment', type=Path, required=True)
     p.add_argument('stage', choices=('spec', 'prior', 'freeze', 'gate1', 'evaluate', 'diagnose', 'adapt', 'finalize'))
@@ -132,6 +142,13 @@ def main(argv=None):
             if args.command == 'init-paper' and args.variants:
                 config['variants'] = load(args.variants)
             result = start(config) if args.command == 'start' else init_paper(config)
+        elif args.command == 'baseline':
+            from .paper_run import prepare_baseline
+            result = prepare_baseline(args.experiment, args.repository, args.remote, args.ref)
+        elif args.command == 'research':
+            from .research import update
+            result = update(args.experiment_dir, load(args.proposal) if args.proposal else None,
+                            load(args.result) if args.result else None, args.budget)
         elif args.command == 'paper-stage':
             from .paper_run import run_stage
             result = run_stage(args.experiment, args.stage)

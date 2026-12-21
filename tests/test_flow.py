@@ -222,8 +222,9 @@ class RunnerTests(Fixture):
         for cpu, mem, count, expected in [(.7, 100, 23, True), (.71, 200, 0, False),
                                          (.1, 99, 0, False), (.1, 500, 24, False)]:
             output = json.dumps(dict(cpu_busy=cpu, available_gib=mem, gem5_pids=list(range(count)), task_pids=[]))
-            with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, output, '')):
-                self.assertEqual(runner.probe('node030')['admitted'], expected)
+            with (patch.object(runner, 'NODES', ('fixture-worker',)),
+                  patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, output, ''))):
+                self.assertEqual(runner.probe('fixture-worker')['admitted'], expected)
 
     def test_concurrency_cap_rejected(self):
         with self.assertRaises(ValueError):
@@ -258,10 +259,11 @@ class RunnerTests(Fixture):
         path = self.root / 'ledger.json'
         save(path, a)
         samples = [dict(node=n, cpu_busy=.1, available_gib=200, admitted=True,
-                        gem5_pids=[], task_pids=[]) for n in runner.NODES]
+                        gem5_pids=[], task_pids=[]) for n in ['node030']]
         states = [{name: dict(ready=False, launched=False, busy=False)},
                   {name: dict(ready=True, launched=True, busy=False)}]
-        with (patch.object(runner, 'RUNTIME', self.root / 'runtime'),
+        with (patch.object(runner, 'NODES', ('node030',)),
+              patch.object(runner, 'RUNTIME', self.root / 'runtime'),
               patch.object(runner, 'probe_all', return_value=samples),
               patch.object(runner, 'remote_state', side_effect=states),
               patch.object(runner, 'point_job', return_value={}),
@@ -504,6 +506,14 @@ class DatabaseTests(Fixture):
         a['points'][0]['cycles'] += 1
         with self.assertRaises(ValueError):
             db.ingest(destination, a, self.dataset, 'bad')
+
+    def test_legacy_ingest_rejects_nonstandard_measurements(self):
+        _, destination = self.initialize()
+        a, _ = self.pair()
+        with self.assertRaisesRegex(ValueError, 'Legacy ingestion'):
+            db.ingest(destination, dict(a, seed=9, roi_instructions=500), self.dataset, 'custom')
+        with db.connect(destination, True) as conn:
+            self.assertEqual(conn.execute('SELECT count(*) FROM runs').fetchone()[0], 0)
 
     def test_ingest_cannot_drop_points_or_change_counters(self):
         _, destination = self.initialize()

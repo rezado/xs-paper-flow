@@ -4,17 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xs-paper-flow"
-version = "0.1.0"
-description = "Auditable GEM5 exploration and XiangShan RTL migration"
+version = "0.2.0"
+description = "Minimal shared ledger and live dashboard for microarchitecture exploration"
 requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
 xs-paper-flow = "xs_paper_flow.__main__:main"
-xs-hist = "xs_paper_flow.history_kb:main"
+xpf = "xs_paper_flow.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-xs_paper_flow = ["web_assets/*", "*.md"]
+xs_paper_flow = ["dashboard.html", "ai_entrypoint.md"]

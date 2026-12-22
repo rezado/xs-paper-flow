@@ -1,3 +1,5 @@
-"""Paper-to-XS-GEM5 flow. No automatic acceptance of experiments."""
+"""Minimal commands and shared evidence for autonomous microarchitecture research."""
+import sys
 
-__version__ = "0.1.0"
+sys.dont_write_bytecode = True
+__version__ = '0.2.0'

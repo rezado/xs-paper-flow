@@ -1,0 +1,518 @@
+{
+  "version": 1,
+  "description": "Reviewed compact digests; original evidence remains read-only at absolute paths.",
+  "runs": [
+    {
+      "id": "case-prefetch-squeeze",
+      "title": "prefetch_squeeze：从论文移植到原生栈残余优化",
+      "goal": "只读历史案例提炼；保留当时证据范围，不代表本轮重跑验收",
+      "status": "completed",
+      "bottleneck": "TEA 访存并集、热点 PC；规则流拥塞、大跨步训练被过滤、指针邻行污染、L2 冗余",
+      "hypothesis": "保留基线能力，减少无效请求让关键预取更及时",
+      "root_cause": "17 引擎移植的收益受基线已有能力和多级资源竞争限制",
+      "lessons": "先诊断残余与源契约；对距离、训练、去重、CDP 单行分别消融；不同签核快照不可混算",
+      "artifact_path": "/nfs/home/wujiabin/.tmp/prefetch-context",
+      "log_path": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_discovery_playbook.md",
+      "provenance": {
+        "source": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_discovery_playbook.md",
+        "historical": true,
+        "revalidated": false
+      },
+      "iterations": [
+        {
+          "id": "case-prefetch-mop",
+          "variant": "17-engine MoP Full",
+          "hypothesis": "论文成品可覆盖原生栈残余",
+          "status": "completed",
+          "root_cause": "较大机制的净收益有限",
+          "lessons": "论文性能与当前基线差异必须先审查",
+          "artifact_path": "/nfs/home/wujiabin/.tmp/prefetch-context",
+          "log_path": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_discovery_playbook.md",
+          "metrics": {
+            "gain": 0.0029,
+            "unit": "ratio",
+            "scope": "historical SPEC06 145 points, 29 benchmark weighted score"
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_discovery_playbook.md",
+            "historical": true,
+            "revalidated": false
+          }
+        },
+        {
+          "id": "case-prefetch-s25",
+          "variant": "s25",
+          "hypothesis": "原生距离/训练/去重/单行改造缓解拥塞污染",
+          "status": "completed",
+          "root_cause": "发出量与流量下降，同时保住有用覆盖",
+          "lessons": "逻辑存储约 0.193 KiB；不是物理 PPA，不能将全部收益归给单项",
+          "artifact_path": "/nfs/home/wujiabin/.tmp/prefetch-context",
+          "log_path": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_discovery_playbook.md",
+          "metrics": {
+            "gain": 0.02557,
+            "unit": "ratio",
+            "scope": "historical release identity, SPEC06 145 points",
+            "dram_traffic_ratio": -0.0827
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_discovery_playbook.md",
+            "historical": true,
+            "revalidated": false
+          },
+          "parent_id": "case-prefetch-mop"
+        }
+      ],
+      "worktree": "/nfs/home/wujiabin/work/GEM5-wt-prefetch-squeeze"
+    },
+    {
+      "id": "case-prefetch-residual",
+      "title": "预取两阶段闭环：残余模式发现与机制生成",
+      "goal": "只读历史案例提炼；保留当时证据范围，不代表本轮重跑验收",
+      "status": "completed",
+      "bottleneck": "逐 PC 残余与 trace 最小切片",
+      "hypothesis": "先归类残余和最小回放，再生成有限状态子机制并在线筛选",
+      "root_cause": "高离线准确度不保证在线周期收益；Page Successor 与基栈负交互",
+      "lessons": "逐引擎、四角和 LOO 保留负结果；本报告当时 145 点及 holdout 尚未闭合",
+      "artifact_path": "/nfs/home/wujiabin/.tmp/prefetch-context",
+      "log_path": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_agent_v2_report.md",
+      "provenance": {
+        "source": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_agent_v2_report.md",
+        "historical": true,
+        "revalidated": false
+      },
+      "iterations": [
+        {
+          "id": "case-prefetch-engine0",
+          "variant": "Lite + RegionLaneHarmonicStride engine0",
+          "hypothesis": "region/lane harmonic step 可以覆盖特定残余模式",
+          "status": "completed",
+          "root_cause": "Lite 背景下局部有效",
+          "lessons": "12 点等权几何均值不能外推全套",
+          "artifact_path": "/nfs/home/wujiabin/.tmp/prefetch-context",
+          "log_path": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_agent_v2_report.md",
+          "metrics": {
+            "gain": 0.02262,
+            "unit": "ratio",
+            "scope": "12-point screen relative to Lite",
+            "worst_gain": -0.0031
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_agent_v2_report.md",
+            "historical": true,
+            "revalidated": false
+          }
+        },
+        {
+          "id": "case-prefetch-page-successor",
+          "variant": "s25 + Page Successor engine1",
+          "hypothesis": "页后继回放可以补充 s25 覆盖",
+          "status": "rejected",
+          "root_cause": "milc/5841 严重回退，组合全开掩盖单引擎正收益",
+          "lessons": "按 workload 下钻污染、时机和资源竞争；不能用全开平均掩盖尾部",
+          "artifact_path": "/nfs/home/wujiabin/.tmp/prefetch-context",
+          "log_path": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_agent_v2_report.md",
+          "metrics": {
+            "gain": -0.02116,
+            "unit": "ratio",
+            "scope": "12-point screen relative to s25",
+            "worst_gain": -0.2261
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_agent_v2_report.md",
+            "historical": true,
+            "revalidated": false
+          }
+        }
+      ],
+      "parent_id": "case-prefetch-squeeze"
+    },
+    {
+      "id": "case-clean-first",
+      "title": "Clean-First：契约审查、PLRU 重写与年龄更新诊断",
+      "goal": "只读历史案例提炼；保留当时证据范围，不代表本轮重跑验收",
+      "status": "completed",
+      "bottleneck": "写回压力、clean 热路/stash 保护和 PLRU 年龄表示",
+      "hypothesis": "保留 clean-first 意图，复用原生 PLRU 状态，分别控制 victim 与年龄更新",
+      "root_cause": "inclusive L2 release 无新插入触发；TrueLRU +420 KiB；miss/writeback 改善仍可导致 CPI 回退",
+      "lessons": "ROI 排除 warmup；共享祖先反例只证明表示干扰可能性；固定 stash 后消融 WBFull touch；保留 dirty-reuse 反例",
+      "artifact_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples",
+      "log_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+      "provenance": {
+        "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+        "historical": true,
+        "revalidated": false
+      },
+      "iterations": [
+        {
+          "id": "case-cf-plru",
+          "variant": "plru",
+          "hypothesis": "对比相同控制与原生 ROI，检查 clean-first victim 与年龄更新",
+          "status": "completed",
+          "root_cause": "见原始报告分离成本、stash 与 WBFull touch；不以流量下降替代 CPI 结论",
+          "lessons": "五切片等权几何均值；非官方 profile/CI；部分本地原件仅有 historical_receipt",
+          "artifact_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples",
+          "log_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+          "metrics": {
+            "gain": 0.0,
+            "unit": "ratio",
+            "scope": "Five single checkpoints, equal-point geometric CPI speedup, seed0, 20M warmup + 20M ROI; not official profile signoff.",
+            "identity": {
+              "parent": "3c75c53c90d86bcff671db46bfe981d3d2845c6f",
+              "xs_cache": "a041f0750e8aa2a831298977e3fac3fbdde7c93b",
+              "seed": 0,
+              "warmup": "20M",
+              "roi": "20M"
+            },
+            "cost": {
+              "extra_state_bytes": 0,
+              "physical_ppa": null
+            }
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "historical": true,
+            "revalidated": false
+          }
+        },
+        {
+          "id": "case-cf-hard-cf-lru",
+          "variant": "hard-cf-lru",
+          "hypothesis": "对比相同控制与原生 ROI，检查 clean-first victim 与年龄更新",
+          "status": "completed",
+          "root_cause": "见原始报告分离成本、stash 与 WBFull touch；不以流量下降替代 CPI 结论",
+          "lessons": "五切片等权几何均值；非官方 profile/CI；部分本地原件仅有 historical_receipt",
+          "artifact_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples",
+          "log_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+          "metrics": {
+            "gain": 0.05630833983262413,
+            "unit": "ratio",
+            "scope": "Five single checkpoints, equal-point geometric CPI speedup, seed0, 20M warmup + 20M ROI; not official profile signoff.",
+            "identity": {
+              "parent": "3c75c53c90d86bcff671db46bfe981d3d2845c6f",
+              "xs_cache": "a041f0750e8aa2a831298977e3fac3fbdde7c93b",
+              "seed": 0,
+              "warmup": "20M",
+              "roi": "20M"
+            },
+            "cost": {
+              "extra_state_bytes": 430080,
+              "physical_ppa": null
+            }
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "historical": true,
+            "revalidated": false
+          }
+        },
+        {
+          "id": "case-cf-hard-cf-plru",
+          "variant": "hard-cf-plru",
+          "hypothesis": "对比相同控制与原生 ROI，检查 clean-first victim 与年龄更新",
+          "status": "completed",
+          "root_cause": "见原始报告分离成本、stash 与 WBFull touch；不以流量下降替代 CPI 结论",
+          "lessons": "五切片等权几何均值；非官方 profile/CI；部分本地原件仅有 historical_receipt",
+          "artifact_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples",
+          "log_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+          "metrics": {
+            "gain": 0.04888889897120427,
+            "unit": "ratio",
+            "scope": "Five single checkpoints, equal-point geometric CPI speedup, seed0, 20M warmup + 20M ROI; not official profile signoff.",
+            "identity": {
+              "parent": "3c75c53c90d86bcff671db46bfe981d3d2845c6f",
+              "xs_cache": "a041f0750e8aa2a831298977e3fac3fbdde7c93b",
+              "seed": 0,
+              "warmup": "20M",
+              "roi": "20M"
+            },
+            "cost": {
+              "extra_state_bytes": 0,
+              "physical_ppa": null
+            }
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "historical": true,
+            "revalidated": false
+          }
+        },
+        {
+          "id": "case-cf-soft-cf-plru-d12-ps",
+          "variant": "soft-cf-plru-d12-ps",
+          "hypothesis": "对比相同控制与原生 ROI，检查 clean-first victim 与年龄更新",
+          "status": "completed",
+          "root_cause": "见原始报告分离成本、stash 与 WBFull touch；不以流量下降替代 CPI 结论",
+          "lessons": "五切片等权几何均值；非官方 profile/CI；部分本地原件仅有 historical_receipt",
+          "artifact_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples",
+          "log_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+          "metrics": {
+            "gain": 0.03915213471258958,
+            "unit": "ratio",
+            "scope": "Five single checkpoints, equal-point geometric CPI speedup, seed0, 20M warmup + 20M ROI; not official profile signoff.",
+            "identity": {
+              "parent": "3c75c53c90d86bcff671db46bfe981d3d2845c6f",
+              "xs_cache": "a041f0750e8aa2a831298977e3fac3fbdde7c93b",
+              "seed": 0,
+              "warmup": "20M",
+              "roi": "20M"
+            },
+            "cost": {
+              "extra_state_bytes": 0,
+              "physical_ppa": null
+            }
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "historical": true,
+            "revalidated": false
+          }
+        },
+        {
+          "id": "case-cf-cf-plru-ps",
+          "variant": "cf-plru-ps",
+          "hypothesis": "对比相同控制与原生 ROI，检查 clean-first victim 与年龄更新",
+          "status": "completed",
+          "root_cause": "见原始报告分离成本、stash 与 WBFull touch；不以流量下降替代 CPI 结论",
+          "lessons": "五切片等权几何均值；非官方 profile/CI；部分本地原件仅有 historical_receipt",
+          "artifact_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples",
+          "log_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+          "metrics": {
+            "gain": 0.051744493228910476,
+            "unit": "ratio",
+            "scope": "Five single checkpoints, equal-point geometric CPI speedup, seed0, 20M warmup + 20M ROI; not official profile signoff.",
+            "identity": {
+              "parent": "3c75c53c90d86bcff671db46bfe981d3d2845c6f",
+              "xs_cache": "a041f0750e8aa2a831298977e3fac3fbdde7c93b",
+              "seed": 0,
+              "warmup": "20M",
+              "roi": "20M"
+            },
+            "cost": {
+              "extra_state_bytes": 0,
+              "physical_ppa": null
+            }
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "historical": true,
+            "revalidated": false
+          }
+        },
+        {
+          "id": "case-cf-soft-cf-plru-d15-ps",
+          "variant": "soft-cf-plru-d15-ps",
+          "hypothesis": "对比相同控制与原生 ROI，检查 clean-first victim 与年龄更新",
+          "status": "completed",
+          "root_cause": "见原始报告分离成本、stash 与 WBFull touch；不以流量下降替代 CPI 结论",
+          "lessons": "五切片等权几何均值；非官方 profile/CI；部分本地原件仅有 historical_receipt",
+          "artifact_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples",
+          "log_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+          "metrics": {
+            "gain": 0.04868511869113277,
+            "unit": "ratio",
+            "scope": "Five single checkpoints, equal-point geometric CPI speedup, seed0, 20M warmup + 20M ROI; not official profile signoff.",
+            "identity": {
+              "parent": "3c75c53c90d86bcff671db46bfe981d3d2845c6f",
+              "xs_cache": "a041f0750e8aa2a831298977e3fac3fbdde7c93b",
+              "seed": 0,
+              "warmup": "20M",
+              "roi": "20M"
+            },
+            "cost": {
+              "extra_state_bytes": 0,
+              "physical_ppa": null
+            }
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "historical": true,
+            "revalidated": false
+          }
+        },
+        {
+          "id": "case-cf-cf-plru-ps-no-wb-touch",
+          "variant": "cf-plru-ps-no-wb-touch",
+          "hypothesis": "对比相同控制与原生 ROI，检查 clean-first victim 与年龄更新",
+          "status": "completed",
+          "root_cause": "见原始报告分离成本、stash 与 WBFull touch；不以流量下降替代 CPI 结论",
+          "lessons": "五切片等权几何均值；非官方 profile/CI；部分本地原件仅有 historical_receipt",
+          "artifact_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples",
+          "log_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+          "metrics": {
+            "gain": 0.05762521332765411,
+            "unit": "ratio",
+            "scope": "Five single checkpoints, equal-point geometric CPI speedup, seed0, 20M warmup + 20M ROI; not official profile signoff.",
+            "identity": {
+              "parent": "3c75c53c90d86bcff671db46bfe981d3d2845c6f",
+              "xs_cache": "a041f0750e8aa2a831298977e3fac3fbdde7c93b",
+              "seed": 0,
+              "warmup": "20M",
+              "roi": "20M"
+            },
+            "cost": {
+              "extra_state_bytes": 0,
+              "physical_ppa": null
+            }
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "historical": true,
+            "revalidated": false
+          },
+          "parent_id": "case-cf-cf-plru-ps"
+        }
+      ],
+      "worktree": "/nfs/home/wujiabin/work/xs-env/XiangShan-wt-l3-soft-plru-explore-20261208"
+    },
+    {
+      "id": "case-l1d-bank",
+      "title": "L1D 残余：native/s25 双背景与 D2/D4 交互",
+      "goal": "只读历史案例提炼；保留当时证据范围，不代表本轮重跑验收",
+      "status": "completed",
+      "bottleneck": "s25 下 BankConflictReplay 仍为 32.25/KI",
+      "hypothesis": "地址分区降低单口阵列 bank 冲突",
+      "root_cause": "单开最优不保证组合最优；D4 存在 milc 尾部回退",
+      "lessons": "重新画像，互斥探针，四角组合比较；该案例是 L1D bank 分区，不是替换算法",
+      "artifact_path": "/nfs/home/wujiabin/.tmp/prefetch-context",
+      "log_path": "/nfs/home/wujiabin/.tmp/prefetch-context/uarch_squeeze_l1d_d2_report.md",
+      "provenance": {
+        "source": "/nfs/home/wujiabin/.tmp/prefetch-context/uarch_squeeze_l1d_d2_report.md",
+        "historical": true,
+        "revalidated": false
+      },
+      "iterations": [
+        {
+          "id": "case-l1d-d2",
+          "variant": "s25 + D2",
+          "hypothesis": "双分区降低 bank 冲突并保住尾部",
+          "status": "completed",
+          "root_cause": "BankConflictReplay 减少约 53.6%",
+          "lessons": "复核成本、延迟与真实端口预算",
+          "artifact_path": "/nfs/home/wujiabin/.tmp/prefetch-context",
+          "log_path": "/nfs/home/wujiabin/.tmp/prefetch-context/uarch_squeeze_l1d_d2_report.md",
+          "metrics": {
+            "gain": 0.010637,
+            "unit": "ratio",
+            "scope": "145 points relative to same-identity s25"
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/.tmp/prefetch-context/uarch_squeeze_l1d_d2_report.md",
+            "historical": true,
+            "revalidated": false
+          }
+        },
+        {
+          "id": "case-l1d-d4",
+          "variant": "s25 + D4",
+          "hypothesis": "更多分区可能继续改善冲突",
+          "status": "completed",
+          "root_cause": "平均仍正但 milc 单 workload 回退明显",
+          "lessons": "以边际与尾部选择复杂度",
+          "artifact_path": "/nfs/home/wujiabin/.tmp/prefetch-context",
+          "log_path": "/nfs/home/wujiabin/.tmp/prefetch-context/uarch_squeeze_l1d_d2_report.md",
+          "metrics": {
+            "gain": 0.009375,
+            "unit": "ratio",
+            "scope": "145 points relative to same-identity s25",
+            "worst_gain": -0.11295
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/.tmp/prefetch-context/uarch_squeeze_l1d_d2_report.md",
+            "historical": true,
+            "revalidated": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "case-prefetch-dram100ns",
+      "title": "预取后续签核：内存延迟敏感性与零触发 holdout",
+      "goal": "只读历史案例提炼；保留当时证据范围，不代表本轮重跑验收",
+      "status": "completed",
+      "bottleneck": "100ns 延迟下预取及时性和带宽耦合",
+      "hypothesis": "固定同一签核二进制，再改变 DRAM 延迟",
+      "root_cause": "不同发布快照 s25 +2.557% 与签核 +2.4807% 不可混算；holdout engine2 发出为零",
+      "lessons": "同研究不同日期/身份分别入账；零触发 holdout 不能验证机制覆盖",
+      "artifact_path": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221",
+      "log_path": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221/report.md",
+      "provenance": {
+        "source": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221/report.md",
+        "historical": true,
+        "revalidated": false
+      },
+      "iterations": [
+        {
+          "id": "case-prefetch-100ns-s25",
+          "variant": "100ns s25",
+          "hypothesis": "调整延迟后检验原生栈优化稳健性",
+          "status": "completed",
+          "root_cause": "相对 OFF 仍正，边际小于原延迟",
+          "lessons": "保存冻结身份和数据路径，源码快照缺少可核对历史 Git 对象",
+          "artifact_path": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221",
+          "log_path": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221/report.md",
+          "metrics": {
+            "gain": 0.014296,
+            "unit": "ratio",
+            "scope": "100ns DRAM, SPEC06 145 points, same signed binary"
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221/report.md",
+            "historical": true,
+            "revalidated": false
+          }
+        },
+        {
+          "id": "case-prefetch-100ns-combo",
+          "variant": "100ns s25 + engine0 + engine2",
+          "hypothesis": "组合在新延迟背景可能出现边际",
+          "status": "completed",
+          "root_cause": "SPEC06 对 s25 仅 +0.1064%；holdout engine2 零发出",
+          "lessons": "不把不同基栈收益相加；不将 holdout 组合增益归给未触发引擎",
+          "artifact_path": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221",
+          "log_path": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221/report.md",
+          "metrics": {
+            "gain": 0.015375,
+            "unit": "ratio",
+            "scope": "100ns DRAM relative to OFF",
+            "gain_over_s25": 0.001064
+          },
+          "evidence": {
+            "source": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221/report.md",
+            "historical": true,
+            "revalidated": false
+          },
+          "parent_id": "case-prefetch-100ns-s25"
+        }
+      ],
+      "parent_id": "case-prefetch-residual"
+    },
+    {
+      "id": "case-berti-adaptation",
+      "title": "Berti/BertiGo：论文洞察与基线适配线索",
+      "goal": "只读历史案例提炼；保留当时证据范围，不代表本轮重跑验收",
+      "status": "blocked",
+      "bottleneck": "冗余预取消耗 PFQ/cache 端口、仅按 IP 丢失上下文",
+      "hypothesis": "拆出 region 位图去冗余与 IP-path 上下文，先核对基线是否已有对应信息",
+      "root_cause": "论文原文指出 redundancy tax 与 lack of context；本条为调研线索，无香山新实测成绩",
+      "lessons": "区分 cache 内/在途/未用驱逐反馈；核对地址域、反馈滞后、过滤是否误杀有用请求；先做最小可关机制",
+      "artifact_path": "/nfs/home/wujiabin/work/xs-paper-flow/papers/scout-20261214",
+      "log_path": "/nfs/home/wujiabin/work/xs-paper-flow/papers/scout-20261214/bertigo.txt",
+      "provenance": {
+        "source": "/nfs/home/wujiabin/work/xs-paper-flow/papers/scout-20261214/bertigo.txt",
+        "historical": true,
+        "revalidated": false
+      },
+      "iterations": [],
+      "paper_id": "paper-e5eeec94ea4d29388200d8f0"
+    }
+  ],
+  "papers": [
+    {
+      "id": "paper-e5eeec94ea4d29388200d8f0",
+      "title": "Pushing the Limits of the Berti Prefetcher (BertiGo)",
+      "subsystem": "l1d_prefetch",
+      "survey_status": "reviewed",
+      "insight": "独立提炼 region 位图去冗余与 IP-path 上下文；基线适配前核对已有去重、在途请求、未用驱逐反馈与地址域。无本轮香山实测性能。"
+    }
+  ]
+}

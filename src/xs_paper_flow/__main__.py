@@ -1,282 +1,195 @@
-"""Command line entry point: python3 -m xs_paper_flow."""
-
-from __future__ import annotations
-
+"""One command surface; no agent, scheduler, or simulation orchestration layer."""
 import argparse
 import json
 from pathlib import Path
+import re
+import shlex
+import signal
+import sqlite3
 import sys
+import uuid
 
-from . import auditor, db, diagnostics, evaluation, orchestrator, runner, schemas
-from .common import ROOT, load, save
-from .comparison import mode
+from .store import STATUSES, TABLES, Store, encode, shared_dir
+
+
+def payload(text):
+    if not text:
+        return {}
+    value = json.loads(Path(text[1:]).expanduser().read_text() if text.startswith('@') else text)
+    if not isinstance(value, dict):
+        raise ValueError('--data must be a JSON object')
+    # Natural field names also work in --data.
+    for field in ('metrics', 'evidence', 'metadata', 'provenance'):
+        if field in value:
+            value[field + '_json'] = value.pop(field)
+    return value
+
+
+def parser():
+    p = argparse.ArgumentParser(description='共享论文、探索账本与实时看板；默认 /nfs/home/share/xs-paper-flow')
+    p.add_argument('--home', help='覆盖 XS_PAPER_FLOW_HOME')
+    p.add_argument('--db', help='覆盖 XS_PAPER_FLOW_DB')
+    sub = p.add_subparsers(dest='command', required=True)
+    sub.add_parser('init')
+    sub.add_parser('stats')
+    paper = sub.add_parser('paper', help='登记/更新论文与核心洞察；本地 PDF 自动复制至共享库')
+    paper.add_argument('--id')
+    paper.add_argument('--title', required=True)
+    paper.add_argument('--path')
+    paper.add_argument('--insight')
+    paper.add_argument('--subsystem')
+    paper.add_argument('--survey-status')
+    paper.add_argument('--data')
+    start = sub.add_parser('start', help='立项并即时入账，生成一份 ai_task.md')
+    start.add_argument('--id')
+    start.add_argument('--title', required=True)
+    start.add_argument('--goal', required=True)
+    start.add_argument('--paper-id')
+    start.add_argument('--parent')
+    start.add_argument('--worktree')
+    start.add_argument('--bottleneck')
+    start.add_argument('--hypothesis')
+    start.add_argument('--data')
+    iteration = sub.add_parser('iterate', help='创建一轮可证伪的实验；新变体使用新 id 和父轮 id')
+    iteration.add_argument('--id')
+    iteration.add_argument('--run', required=True)
+    iteration.add_argument('--parent')
+    iteration.add_argument('--variant', required=True)
+    iteration.add_argument('--hypothesis', required=True)
+    iteration.add_argument('--expect', required=True)
+    iteration.add_argument('--status', choices=STATUSES)
+    iteration.add_argument('--data')
+    update = sub.add_parser('update', help='部分字段更新；每次变化保留完整事件快照')
+    update.add_argument('kind', choices=('paper', 'run', 'iteration'))
+    update.add_argument('id')
+    update.add_argument('--data', required=True)
+    listing = sub.add_parser('list')
+    listing.add_argument('table', choices=TABLES)
+    listing.add_argument('--limit', type=int, default=100)
+    listing.add_argument('--offset', type=int, default=0)
+    listing.add_argument('--run')
+    listing.add_argument('--status')
+    listing.add_argument('--subsystem')
+    query = sub.add_parser('query', help='跨论文、假设、经验、指标和原始证据路径检索')
+    query.add_argument('query')
+    query.add_argument('--limit', type=int, default=50)
+    query.add_argument('--offset', type=int, default=0)
+    show = sub.add_parser('show')
+    show.add_argument('table', choices=TABLES)
+    show.add_argument('id')
+    migration = sub.add_parser('migrate', help='只复制论文，导入有界结构化摘要；实验原件只存路径')
+    migration.add_argument('--root', action='append', required=True)
+    verify = sub.add_parser('verify')
+    verify.add_argument('--full', action='store_true', help='完整性与外键检查，重新校验全部论文附件 SHA256')
+    dash = sub.add_parser('dashboard')
+    dash.add_argument('--host', default='127.0.0.1')
+    dash.add_argument('--port', type=int, default=8765)
+    return p
 
 
 def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] == 'history':
-        from .history_kb import main as history_main
-        return history_main(argv[1:])
-    parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest='command', required=True)
-    sub.add_parser('history', help='零仿真历史知识库；history --help 查看查询命令')
-    p = sub.add_parser('init-db')
-    p.add_argument('--db', type=Path, default=ROOT / 'data/performance.sqlite')
-    p = sub.add_parser('query')
-    p.add_argument('query')
-    p.add_argument('--db', type=Path, default=ROOT / 'data/performance.sqlite')
-    p.add_argument('--limit', type=int, default=10)
-    p = sub.add_parser('schema')
-    p.add_argument('name', choices=schemas.CONTRACTS)
-    p.add_argument('--output', type=Path)
-    p = sub.add_parser('validate')
-    p.add_argument('name', choices=schemas.CONTRACTS)
-    p.add_argument('path', type=Path)
-    p = sub.add_parser('probe')
-    p.add_argument('--nodes', nargs='+', default=runner.NODES, choices=runner.NODES)
-    p = sub.add_parser('init-run')
-    p.add_argument('--impl', type=Path, required=True)
-    p.add_argument('--dataset', type=Path, required=True)
-    p.add_argument('--output', type=Path, required=True)
-    p = sub.add_parser('off-equivalence')
-    p.add_argument('--baseline', type=Path, required=True)
-    p.add_argument('--ledger', type=Path, required=True)
-    p.add_argument('--points', nargs='+', required=True)
-    p.add_argument('--output', type=Path)
-    p = sub.add_parser('funnel')
-    for flag in ('spec', 'dataset', 'baseline', 'baseline-impl', 'ledger', 'impl', 'output'):
-        p.add_argument('--' + flag, type=Path, required=True)
-    p.add_argument('--nodes', nargs='+', default=runner.NODES, choices=runner.NODES)
-    p.add_argument('--jobs', type=int, default=runner.MAX_POOL_JOBS)
-    p.add_argument('--experiment', type=Path, help='Explicit experiment comparison policy')
-    for command in ('plan', 'evaluate', 'ingest', 'diagnose', 'audit'):
-        p = sub.add_parser(command)
-        p.add_argument('--dataset', type=Path, required=True)
-        p.add_argument('--output', type=Path)
-        if command in ('evaluate', 'ingest', 'diagnose', 'audit'):
-            p.add_argument('--ledger', type=Path, required=True)
-        if command in ('diagnose', 'audit'):
-            p.add_argument('--baseline', type=Path, required=True)
-        if command == 'evaluate':
-            p.add_argument('--tier', type=int, choices=(1, 2, 3), required=True)
-            p.add_argument('--nodes', nargs='+', default=runner.NODES, choices=runner.NODES)
-            p.add_argument('--jobs', type=int, default=runner.MAX_POOL_JOBS)
-            p.add_argument('--points', nargs='+', help='Explicit Gate1 points; formal runs are reused by later tiers')
-        if command == 'ingest':
-            p.add_argument('--db', type=Path, default=ROOT / 'data/performance.sqlite')
-            p.add_argument('--audit', type=Path, help='Independent full verdict required for published DB status')
-        if command == 'diagnose':
-            p.add_argument('--spec', type=Path, required=True)
-            p.add_argument('--experiment', type=Path, help='Explicit experiment comparison policy')
-        if command == 'audit':
-            p.add_argument('--experiment', type=Path, help='Explicit experiment comparison policy')
-            p.add_argument('--tier', type=int, choices=(1, 2, 3), default=3)
-            p.add_argument('--spec', type=Path, help='Trusted paper spec binding the replacement-policy INI allowlist')
-            p.add_argument('--baseline-impl', type=Path, required=True)
-            p.add_argument('--impl', type=Path, required=True)
-    p = sub.add_parser('flow')
-    p.add_argument('--config', type=Path, required=True)
-    p.add_argument('--state', type=Path, required=True)
-    p.add_argument('--approve-spec', action='store_true')
-    p.add_argument('--explore', action='store_true', help='完成探索后暂停，不执行最终验收')
-    p = sub.add_parser('report-md', help='用已有 GEM5 诊断离线生成 Markdown')
-    p.add_argument('--experiment-dir', type=Path, required=True)
-    p.add_argument('--out', type=Path)
-    p = sub.add_parser('report-pack', help='可选的 HTML 图表包')
-    p.add_argument('--experiment-dir', type=Path, required=True)
-    p.add_argument('--output-dir', type=Path, required=True)
-    p.add_argument('--history-context', type=Path)
-    p.add_argument('--variants', nargs='+', help='Baseline and candidate directory names')
-    p.add_argument('--focus', nargs='+', help='Measured point IDs')
-    p = sub.add_parser('kb-context')
-    p.add_argument('--mode', choices=('prior', 'diagnosis'), default='prior')
-    p.add_argument('--query')
-    p.add_argument('--subsystem')
-    p.add_argument('--files', nargs='+')
-    p.add_argument('--diagnosis', type=Path)
-    p.add_argument('--db', type=Path)
-    p.add_argument('--output', type=Path)
-    p = sub.add_parser('init-paper')
-    p.add_argument('--target', choices=('gem5', 'rtl'))
-    p.add_argument('--input')
-    p.add_argument('--paper')
-    p.add_argument('--kind', choices=('auto', 'paper', 'idea', 'issue', 'pr'))
-    for field in ('repo', 'base-ref', 'head-ref', 'patch'):
-        p.add_argument('--' + field)
-    p.add_argument('--config', type=Path, help='Experiment settings JSON; flags override fields')
-    for field in ('paper-id', 'title', 'subsystem', 'query', 'experiment-dir', 'worktree',
-                  'config-script', 'dataset', 'baseline-ledger', 'build-info', 'baseline-variant', 'history-db'):
-        p.add_argument('--' + field)
-    p.add_argument('--variants', type=Path, help='Variant definitions JSON')
-    p.add_argument('--nodes', nargs='+', choices=runner.NODES)
-    p.add_argument('--max-jobs', type=int)
-    p.add_argument('--common-arg', action='append', dest='common_args')
-    p.add_argument('--with-history-db', dest='use_history_db', action='store_true', default=None)
-    p.add_argument('--library', action='append', help='Read-only library path; repeat for multiple roots')
-    p.add_argument('--search-related', action='store_true', default=None)
-    p = sub.add_parser('start', help='paper / idea / issue / pr，生成给 AI 的接手任务书')
-    p.add_argument('--target', choices=('gem5', 'rtl'))
-    p.add_argument('--input')
-    p.add_argument('--paper')
-    p.add_argument('--kind', choices=('auto', 'paper', 'idea', 'issue', 'pr'))
-    for field in ('repo', 'base-ref', 'head-ref', 'patch'):
-        p.add_argument('--' + field)
-    p.add_argument('--request', type=Path, help='Minimal request JSON; flags override fields')
-    for field in ('title', 'goal', 'subsystem', 'experiment-dir'):
-        p.add_argument('--' + field)
-    p.add_argument('--id', dest='paper_id')
-    p.add_argument('--with-history-db', dest='use_history_db', action='store_true', default=None)
-    p.add_argument('--library', action='append', help='Read-only library path; repeat for multiple roots')
-    p.add_argument('--search-related', action='store_true', default=None)
-    p = sub.add_parser('related', aliases=['search-literature'], help='Offline paper/patent search; opt in to HTTP with --online')
-    p.add_argument('--query', required=True)
-    p.add_argument('--library', action='append')
-    p.add_argument('--kind', choices=('all', 'paper', 'patent'), default='all')
-    p.add_argument('--limit', type=int, default=10)
-    p.add_argument('--online', action='store_true')
-    p.add_argument('--provider', action='append', choices=('crossref', 'arxiv', 'patents'))
-    p.add_argument('--timeout', type=float, default=5)
-    p.add_argument('--output', type=Path)
-    p = sub.add_parser('baseline', help='Fetch and pin the upstream mainline for a new experiment')
-    p.add_argument('--experiment', type=Path, required=True)
-    p.add_argument('--repository', type=Path)
-    p.add_argument('--remote')
-    p.add_argument('--ref')
-    p = sub.add_parser('research', help='Register a hypothesis or record a measured research round')
-    p.add_argument('--experiment-dir', type=Path, required=True)
-    p.add_argument('--proposal', type=Path)
-    p.add_argument('--result', type=Path)
-    p.add_argument('--budget', type=int)
-    p = sub.add_parser('paper-stage')
-    p.add_argument('--experiment', type=Path, required=True)
-    p.add_argument('stage', choices=('spec', 'prior', 'freeze', 'gate1', 'evaluate', 'diagnose', 'adapt', 'finalize'))
-    p = sub.add_parser('agent')
-    p.add_argument('role', choices=orchestrator.ROLES)
-    p.add_argument('--context', type=Path, required=True)
-    p.add_argument('--workspace', type=Path, default=ROOT)
-    p.add_argument('--output', type=Path, required=True)
-    p.add_argument('--history-context', type=Path)
-    args = parser.parse_args(argv)
+    signal.signal(signal.SIGTERM, lambda number, _: sys.exit(128 + number))
+    args = parser().parse_args(argv)
+    store = Store(args.home, args.db)
     try:
-        if args.command in ('init-paper', 'start'):
-            from .paper_run import init_paper, start
-            source = args.config if args.command == 'init-paper' else args.request
-            config = load(source) if source else {}
-            if source:
-                config['_input_base'] = str(source.resolve().parent)
-                # Legacy paper paths keep their repository-relative meaning.
-                config['_input_bases'] = {'paper': str(ROOT)}
-            # An explicit CLI alias replaces either input key from the request.
-            if args.input is not None or args.paper is not None:
-                config.pop('input', None)
-                config.pop('paper', None)
-            if source:
-                for key in ('input', 'paper', 'repo', 'patch', 'library'):
-                    if getattr(args, key, None) is not None:
-                        config['_input_bases'][key] = str(ROOT)
-            if 'id' in config:
-                config['paper_id'] = config.pop('id')
-            config.update({k: v for k, v in vars(args).items()
-                           if k not in ('command', 'config', 'request', 'variants') and v is not None})
-            if args.command == 'init-paper' and args.variants:
-                config['variants'] = load(args.variants)
-            result = start(config) if args.command == 'start' else init_paper(config)
-        elif args.command in ('related', 'search-literature'):
-            from .library import search
-            if args.provider and not args.online:
-                raise ValueError('--provider requires --online')
-            result = search(args.query, args.library, root=ROOT, limit=args.limit, kind=args.kind,
-                            online=args.online, providers=args.provider, timeout=args.timeout)
-        elif args.command == 'baseline':
-            from .paper_run import prepare_baseline
-            result = prepare_baseline(args.experiment, args.repository, args.remote, args.ref)
-        elif args.command == 'research':
-            from .research import update
-            result = update(args.experiment_dir, load(args.proposal) if args.proposal else None,
-                            load(args.result) if args.result else None, args.budget)
-        elif args.command == 'paper-stage':
-            from .paper_run import run_stage
-            result = run_stage(args.experiment, args.stage)
-        elif args.command == 'kb-context':
-            from . import kb_bridge
-            if args.mode == 'diagnosis':
-                if not args.diagnosis:
-                    raise ValueError('diagnosis context requires --diagnosis')
-                result = kb_bridge.build_diagnosis_context(args.diagnosis, args.subsystem, args.query, args.db)
+        if args.command in ('init', 'stats'):
+            result = store.stats()
+        elif args.command == 'paper':
+            values = payload(args.data)
+            values.update(title=args.title)
+            for field in ('id', 'insight', 'subsystem', 'survey_status'):
+                if getattr(args, field) is not None:
+                    values[field] = getattr(args, field)
+            if args.path:
+                from .migrate import snapshot
+                source = Path(args.path).expanduser().resolve()
+                scratch = shared_dir(Path.home() / '.tmp' / 'xs-paper-flow-import')
+                # Reuse the migration's verified immutable publication.
+                from .migrate import sha256
+                digest = sha256(source)
+                target = shared_dir(store.home / 'papers') / (digest + source.suffix.lower())
+                with store.connect() as conn:
+                    destination, actual, _, _ = snapshot(source, target, scratch)
+                    if actual != digest:
+                        raise ValueError('Paper changed while copying; retry')
+                    values['local_path'] = str(destination)
+                    values.setdefault('id', 'paper-' + digest[:24])
+                    old = conn.execute('SELECT metadata_json FROM papers WHERE id=?', (values['id'],)).fetchone()
+                    values['metadata_json'] = {**(json.loads(old[0]) if old else {}), **values.get('metadata_json', {}),
+                                               'sha256': digest, 'source_path': str(source)}
+                    result = store.put('papers', values, conn=conn)
             else:
-                result = kb_bridge.build_prior_context(args.query, args.subsystem, args.files, args.db)
-        elif args.command == 'init-db':
-            result = db.initialize(args.db)
+                result = store.put('papers', values)
+        elif args.command == 'start':
+            values = payload(args.data)
+            rid = args.id or uuid.uuid4().hex
+            if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}', rid):
+                raise ValueError('Run id must be 1..100 letters, digits, dot, underscore or hyphen')
+            values.update(id=rid, title=args.title, goal=args.goal)
+            for field, arg in (('paper_id', args.paper_id), ('parent_id', args.parent), ('worktree', args.worktree),
+                               ('bottleneck', args.bottleneck), ('hypothesis', args.hypothesis)):
+                if arg is not None:
+                    values[field] = arg
+            directory = shared_dir(store.home / 'runs' / rid)
+            values.setdefault('artifact_path', str(directory))
+            result = store.put('runs', values)
+            task = directory / 'ai_task.md'
+            prompt = Path(__file__).with_name('ai_entrypoint.md')
+            source_entry = Path(__file__).resolve().parents[2] / 'scripts' / 'xpf'
+            entry = [str(source_entry)] if source_entry.is_file() else [sys.executable, '-m', 'xs_paper_flow']
+            command = shlex.join([*entry, '--home', str(store.home), '--db', str(store.path)])
+            context = {k: result[k] for k in ('id', 'paper_id', 'parent_id', 'goal', 'bottleneck', 'hypothesis', 'worktree', 'artifact_path')}
+            content = (f'# {args.title}\n\n本任务已立项，继续更新 `{rid}`，不要再次 start。\n\n'
+                       f'数据库：`{store.path}`\n\n任务上下文：\n```json\n{encode(context)}\n```\n\n'
+                       f'先在 Bash 中绑定本文所有 xpf 命令到实际账本：\n```bash\nxpf() {{ {command} "$@"; }}\n'
+                       f'xpf show runs {shlex.quote(rid)}\nxpf query {shlex.quote(args.bottleneck or args.title)}\n```\n\n')
+            content += prompt.read_text()
+            if not task.exists():
+                task.write_text(content)
+                task.chmod(0o660)
+            result['task'] = str(task)
+        elif args.command == 'iterate':
+            values = payload(args.data)
+            values.update(id=args.id or uuid.uuid4().hex, run_id=args.run, variant=args.variant,
+                          hypothesis=args.hypothesis, expected_observation=args.expect)
+            if args.status is not None:
+                values['status'] = args.status
+            values.setdefault('status', 'running')
+            if args.parent:
+                values['parent_id'] = args.parent
+            result = store.put('iterations', values)
+        elif args.command == 'update':
+            table = dict(paper='papers', run='runs', iteration='iterations')[args.kind]
+            store.show(table, args.id)
+            values = payload(args.data)
+            if 'id' in values and values['id'] != args.id:
+                raise ValueError('Cannot change record id')
+            values['id'] = args.id
+            result = store.put(table, values)
+        elif args.command == 'list':
+            result = store.list(args.table, args.limit, args.offset, args.run, args.status, args.subsystem)
         elif args.command == 'query':
-            result = db.prior(args.db, args.query, args.limit)
-        elif args.command == 'schema':
-            result = schemas.json_schema(schemas.CONTRACTS[args.name])
-        elif args.command == 'validate':
-            schemas.validate(args.name, load(args.path))
-            result = dict(passed=True, contract=args.name, path=str(args.path))
-        elif args.command == 'probe':
-            result = runner.probe_all(args.nodes)
-        elif args.command == 'init-run':
-            impl = schemas.validate('impl_manifest', load(args.impl))
-            result = runner.new_ledger(impl['paper_id'], impl['variant'], impl['identity'],
-                                      load(args.dataset), impl['parameter_args'], impl['declared_config_changes'],
-                                      comparison_mode=impl.get('comparison_mode', 'same_binary'))
-            if args.output.exists():
-                existing = schemas.validate('eval_ledger', load(args.output))
-                if existing['run_id'] != result['run_id']:
-                    raise ValueError('Cannot replace an existing run with a different identity')
-                result = existing
-        elif args.command == 'off-equivalence':
-            result = auditor.off_equivalence(load(args.baseline), load(args.ledger), args.points)
-        elif args.command == 'funnel':
-            policy = load(args.experiment) if args.experiment else {}
-            full = evaluation.funnel(load(args.spec), args.dataset, args.baseline, args.baseline_impl,
-                args.ledger, args.impl, args.output, args.nodes, args.jobs,
-                comparison_mode=mode(policy))
-            result = dict(run_id=full['run_id'], final_tier=full['final_tier'],
-                          full_signoff=full['full_signoff'], output=str(args.output), agent_auto_accept=False)
-        elif args.command == 'plan':
-            result = runner.tier_plan(load(args.dataset))
-        elif args.command == 'evaluate':
-            result = runner.evaluate(args.ledger, load(args.dataset), args.tier, args.nodes, args.jobs, args.points)
-        elif args.command == 'ingest':
-            result = db.ingest(args.db, load(args.ledger), load(args.dataset), str(args.ledger),
-                               load(args.audit) if args.audit else None)
-        elif args.command == 'audit':
-            ledger = load(args.ledger)
-            allowed = schemas.validate('paper_spec', load(args.spec))['declared_config_changes'] if args.spec else []
-            policy = load(args.experiment) if args.experiment else {}
-            result = auditor.audit(load(args.baseline), ledger, load(args.dataset), ledger['tiers'][str(args.tier)], allowed,
-                                   load(args.baseline_impl), load(args.impl), comparison_mode=mode(policy))
-        elif args.command == 'diagnose':
-            if not args.output:
-                parser.error('diagnose requires --output')
-            policy = load(args.experiment) if args.experiment else {}
-            result = diagnostics.diagnose(load(args.spec), load(args.dataset), load(args.baseline), load(args.ledger), args.output,
-                                          comparison_mode=mode(policy))
-        elif args.command == 'report-md':
-            from .paper_report import from_archive
-            result = from_archive(args.experiment_dir, args.out)
-        elif args.command == 'report-pack':
-            from .visual_pack import build_pack
-            options = {}
-            if args.variants is not None:
-                options['variants'] = args.variants
-            if args.focus is not None:
-                options['focus_points'] = args.focus
-            result = build_pack(args.experiment_dir, args.output_dir, args.history_context, **options)
-        elif args.command == 'flow':
-            result = orchestrator.run(args.config, args.state, args.approve_spec, explore=args.explore)
-        else:
-            options = dict(history_context=args.history_context) if args.history_context else {}
-            result = orchestrator.call_agent(args.role, args.context.read_text(), args.workspace, args.output, **options)
-        if getattr(args, 'output', None) and args.command not in ('diagnose', 'agent', 'funnel'):
-            save(args.output, result)
-        else:
-            print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
-        return 1 if args.command in ('audit', 'off-equivalence') and not result['passed'] else 0
-    except (OSError, ValueError, RuntimeError) as exc:
-        print(json.dumps(dict(status='error', error=str(exc)), ensure_ascii=False))
+            result = store.search(args.query, args.limit, args.offset)
+        elif args.command == 'show':
+            result = store.show(args.table, args.id)
+        elif args.command == 'migrate':
+            from .migrate import import_root
+            result = [import_root(store, root) for root in args.root]
+            print(encode(result))
+            return 1 if any(r['errors'] for r in result) else 0
+        elif args.command == 'verify':
+            from .migrate import verify
+            result = verify(store, args.full)
+            print(encode(result))
+            return 0 if result['passed'] else 1
+        elif args.command == 'dashboard':
+            from .dashboard import serve
+            serve(store, args.host, args.port)
+            return 0
+        print(encode(result))
+        return 0
+    except (ValueError, OSError, TimeoutError, sqlite3.Error) as e:
+        print(encode(dict(error=str(e))), file=sys.stderr)
         return 2
 
 

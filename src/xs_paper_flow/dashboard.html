@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>xs-paper-flow · 共享探索</title>
+<style>
+:root{color-scheme:light;font-family:system-ui,sans-serif;color:#173047;background:#f3f6f9}body{max-width:1400px;margin:auto;padding:24px}h1{font-size:26px;margin:4px 0}h2{font-size:18px}header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}small,.muted{color:#586c80}#live{color:#247548}#counts{display:flex;flex-wrap:wrap;gap:12px;margin:22px 0}.card,section{background:white;border:1px solid #dae3ec;border-radius:10px;padding:16px}.card{min-width:110px}.card b{display:block;font-size:26px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}section{overflow:auto;margin:16px 0}button,input{font:inherit;border:1px solid #b6c8d8;border-radius:6px;padding:8px;background:white}button{max-width:360px;overflow-wrap:anywhere;cursor:pointer;color:#1c5c9a}input{min-width:260px}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;border-bottom:1px solid #e5ebf0;padding:10px;vertical-align:top}td{max-width:500px;min-width:85px;overflow-wrap:anywhere}th{white-space:nowrap}.badge{white-space:nowrap;background:#edf3fa;padding:2px 6px;border-radius:4px}.rejected,.blocked{color:#9c4639}.promising,.completed{color:#247548}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}#runSummary{max-height:450px;overflow:auto}select{max-width:80%;padding:8px}#detail{max-height:500px;overflow:auto}#runs td:first-child{min-width:180px}#runs td:nth-child(3){min-width:230px}#runs,#lineage{max-height:700px;overflow:auto}#papers{max-height:600px;overflow:auto}.lineage pre{max-height:160px;overflow:auto}.lineage{list-style:none;padding-left:20px;border-left:2px solid #c9dbea}.lineage li{padding:8px}footer{padding:20px 0}@media(max-width:850px){.grid{display:block}body{padding:12px}}
+</style>
+<header><div><h1>xs-paper-flow · 共享探索</h1><small id="database"></small></div><div><div id="live" role="status">连接中…</div><small>每 2 秒自动读取 · 历史导入不代表验收</small></div></header>
+<div id="counts"></div>
+<form id="searchForm"><input id="query" placeholder="检索论文、瓶颈、负结果、证据路径" aria-label="搜索"><button>检索</button><button type="button" id="reset">清空</button></form>
+<p><label>按论文查看探索 <select id="paperFilter" aria-label="论文筛选"><option value="">全部论文（含未关联）</option></select></label></p>
+<section id="runSummary" hidden></section>
+<section id="searchSection" hidden><h2>检索结果</h2><div id="searchResults"></div></section>
+<div class="grid"><section><h2>探索会话 <small>最近 100 条</small></h2><div id="runs"></div></section><section><h2>迭代谱系 <small id="selected">最近 100 轮；选择会话查看完整谱系</small></h2><div id="lineage"></div></section></div>
+<section><h2>论文库 <small>最近 100 篇；完整库可检索或通过 API 分页</small></h2><div id="papers"></div></section>
+<section id="details" hidden><h2>记录原文 <button id="close">关闭</button></h2><pre id="detail"></pre></section>
+<footer><small>状态、收益、证据范围和资源成本分开判断。记录详情含指标口径、worktree、产物和日志绝对路径。</small></footer>
+<script>
+'use strict';
+let selectedRun='', selectedPaper='', selectedDetail=null, busy=false, pending=false;
+const $=id=>document.getElementById(id);
+const clip=(value,length=160)=>String(value||'—').slice(0,length)+(String(value||'').length>length?'…':'');
+function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
+async function get(path){const r=await fetch(path,{cache:'no-store'});if(!r.ok)throw Error((await r.json()).error||r.status);return r.json();}
+function closeDetail(){selectedDetail=null;$('details').hidden=true;$('detail').textContent='';}
+async function detail(table,id){
+  const selection={table,id};selectedDetail=selection;
+  try{
+    const row=await get('/api/record?table='+table+'&id='+encodeURIComponent(id));
+    if(selectedDetail!==selection)return;
+    for(const key of Object.keys(row))if(key.endsWith('_json')){try{row[key]=JSON.parse(row[key]);}catch{}}
+    $('detail').textContent=JSON.stringify(row,null,2);$('details').hidden=false;
+  }catch(e){if(selectedDetail!==selection)return;if(e.message.startsWith('Unknown '))closeDetail();else $('live').textContent=e.message;}
+}
+function selectRun(id){selectedRun=id;detail('runs',id);refresh();}
+function table(target,rows,columns,type){
+  target.replaceChildren();const t=node('table'),head=node('tr');
+  for(const [label] of columns)head.append(node('th',label));t.append(head);
+  for(const row of rows){
+    const tr=node('tr');
+    for(const [,field] of columns){
+      const td=node('td');
+      if(field==='title'||field==='id'){
+        const b=node('button',row[field]||row.id);
+        b.onclick=()=>{detail(type,row.id);if(type==='runs'){selectedRun=row.id;refresh();}if(type==='papers'){selectedPaper=row.id;selectedRun='';refresh();}};
+        td.append(b);
+        if(type==='runs'&&row.parent_id){const parent=node('button','父探索 ↗');parent.title=row.parent_id;parent.onclick=()=>selectRun(row.parent_id);td.append(node('br'),parent);}
+      }else if(field==='status')td.append(node('span',row[field],'badge '+row[field]));
+      else if(field==='notes'){
+        td.append(node('p',clip(row.bottleneck,100)),node('small','根因：'+clip(row.root_cause,100)),node('p','教训：'+clip(row.lessons,100)));
+      }else{
+        const v=row[field];td.textContent=v==null||v===''?'—':field==='updated_at'?new Date(v).toLocaleString():typeof v==='object'?JSON.stringify(v):clip(v,200);
+      }
+      tr.append(td);
+    }
+    t.append(tr);
+  }
+  target.append(t);if(!rows.length)target.append(node('p','暂无记录','muted'));
+}
+function lineage(rows){
+  $('lineage').replaceChildren();const byId=new Map(rows.map(r=>[r.id,r])),children=new Map(),visited=new Set();
+  for(const r of rows){const parent=byId.has(r.parent_id)?r.parent_id:'';if(!children.has(parent))children.set(parent,[]);children.get(parent).push(r);}
+  function build(parent){
+    const ul=node('ul',undefined,'lineage');
+    for(const r of children.get(parent)||[]){
+      if(visited.has(r.id))continue;visited.add(r.id);
+      const li=node('li'),b=node('button',r.variant||r.id);b.onclick=()=>detail('iterations',r.id);
+      li.append(b,node('span',' '+r.status,'badge '+r.status),node('p',r.hypothesis||'未声明假设'),node('small','预期：'+(r.expected_observation||'历史未记录')),node('pre',JSON.stringify(r.metrics||{},null,2)));
+      const gain=r.metrics?.unit==='ratio'?r.metrics.gain:r.metrics?.metrics?.delta_spec06;
+      if(typeof gain==='number'&&Number.isFinite(gain))li.append(node('b','范围内收益 '+(gain>=0?'+':'')+(gain*100).toFixed(3)+'%',gain<0?'rejected':'promising'));
+      if(r.metrics?.scope)li.append(node('p','口径：'+r.metrics.scope));
+      if(r.root_cause)li.append(node('p','归因：'+r.root_cause));if(r.lessons)li.append(node('p','经验：'+r.lessons));
+      if(r.parent_id&&!byId.has(r.parent_id))li.append(node('small','父轮：'+r.parent_id));
+      li.append(build(r.id));ul.append(li);
+    }
+    return ul;
+  }
+  $('lineage').append(build(''));
+}
+async function search(){
+  const q=$('query').value.trim();$('searchSection').hidden=!q;if(!q)return;
+  const result=await get('/api/search?q='+encodeURIComponent(q));$('searchResults').replaceChildren();
+  for(const [kind,rows] of Object.entries(result)){
+    const box=node('div'),body=node('div');box.append(node('h3',kind+' · '+rows.length));
+    table(body,rows,[['记录','id'],['标题 / 假设',kind==='papers'||kind==='runs'?'title':'hypothesis']],kind);
+    box.append(body);$('searchResults').append(box);
+  }
+}
+async function refresh(){
+  if(busy){pending=true;return;}busy=true;
+  try{
+    const params=new URLSearchParams();if(selectedRun)params.set('run',selectedRun);if(selectedPaper)params.set('paper',selectedPaper);
+    const s=await get('/api/snapshot?'+params);$('database').textContent=s.database;$('counts').replaceChildren();
+    for(const [label,key] of [['论文','papers'],['探索','runs'],['迭代','iterations'],['核心事件','events']]){
+      const c=node('div',undefined,'card');c.append(node('b',s.counts[key]),node('span',label));$('counts').append(c);
+    }
+    table($('runs'),s.runs,[['任务','title'],['状态','status'],['瓶颈与结论','notes'],['更新','updated_at']],'runs');
+    table($('papers'),s.papers,[['论文','title'],['模块','subsystem'],['调研','survey_status'],['核心洞察','insight'],['本地文件','local_path']],'papers');
+    const filter=$('paperFilter');filter.replaceChildren(new Option('全部论文（含未关联）',''));
+    for(const p of s.papers)filter.append(new Option(p.title,p.id));filter.value=selectedPaper;
+    const summary=$('runSummary');summary.replaceChildren();summary.hidden=!s.selected_run;
+    if(s.selected_run){
+      const r=s.selected_run;
+      summary.append(node('h2',r.title+' · '+r.status),node('p','根因：'+(r.root_cause||'待诊断')),node('p','教训：'+(r.lessons||'待记录')),node('pre',JSON.stringify(r.metrics||{},null,2)),node('small','证据：'+(r.artifact_path||r.log_path||'待补充')));
+    }
+    lineage(s.iterations);if(selectedRun)$('selected').textContent=selectedRun+' · '+s.iterations.length+' 轮';
+    if($('query').value.trim())await search();if(selectedDetail)await detail(selectedDetail.table,selectedDetail.id);
+    $('live').textContent='已同步 '+new Date().toLocaleTimeString()+' · 版本 '+s.revision;
+  }catch(e){$('live').textContent='读取失败：'+e.message;}finally{busy=false;if(pending){pending=false;refresh();}}
+}
+$('searchForm').onsubmit=e=>{e.preventDefault();search().catch(e=>$('live').textContent=e.message);};
+$('reset').onclick=()=>{$('query').value='';selectedRun='';selectedPaper='';closeDetail();$('selected').textContent='最近 100 轮；选择会话查看完整谱系';$('searchSection').hidden=true;refresh();};
+$('paperFilter').onchange=e=>{selectedPaper=e.target.value;selectedRun='';$('selected').textContent='所选论文最近 100 轮';refresh();};
+$('close').onclick=closeDetail;
+refresh();setInterval(refresh,2000);
+</script></html>

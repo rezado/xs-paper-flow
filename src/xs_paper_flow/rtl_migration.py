@@ -8,6 +8,7 @@ import re
 from .common import ROOT, digest, load, save, sha256
 from .schemas import validate
 from .paper_report import write_report
+from . import inputs, comparison, library
 
 
 CONTRACT_AREAS = ('coherence', 'allocation', 'timing_ports', 'metadata', 'cost')
@@ -21,13 +22,20 @@ TIER0_CHECKS = ('chisel_exhaustive', 'chisel_random', 'directory_sram',
 def init(config):
     """Create editable inputs and the same seven-stage flow used by GEM5."""
     from .orchestrator import STAGES
+    if config.get('input') or config.get('paper'):
+        config = inputs.normalize(config, ROOT)
+    library.validate_options(config)
     folder = (ROOT / config.get('experiment_dir', 'experiments/' + config['paper_id'])).resolve()
     folder.mkdir(parents=True, exist_ok=False)
-    config = dict(config, target='rtl', experiment_dir=os.path.relpath(folder, ROOT), agent_auto_accept=False)
+    config = dict(config, target='rtl', experiment_dir=os.path.relpath(folder, ROOT),
+                  comparison_mode=comparison.mode(config), agent_auto_accept=False)
+    library.attach(config, folder, ROOT)
     save(folder / 'experiment.json', config)
     review = dict(conclusion='', evidence=[])
     artifact = dict(path='', sha256='')
     plan = dict(schema_version=1, paper_id=config['paper_id'], source_revision='', rtl_revision='',
+        input_kind=config.get('input_kind', 'paper'), source_ref=config.get('source_ref', {}),
+        comparison_mode=comparison.mode(config),
         mappings=[], contracts={k: dict(review) for k in CONTRACT_AREAS},
         measurement_identity={k: '' for k in IDENTITY_KEYS},
         micro_overrides=dict(warmup='0', roi='0', termination='GOOD TRAP'),
@@ -60,8 +68,12 @@ def init(config):
     (folder / 'ai_task.md').write_text(f'''# RTL 实验任务：{config['title']}
 
 来源：{config.get('paper', '')}
+{inputs.task_context(config)}
+对比模式：{comparison.mode(config)}
 目标与约束：{config.get('goal') or '根据来源制定收益、回退与成本预算'}
 实验配置：{config['experiment_dir']}/experiment.json
+
+{library.handoff(config, ROOT)}
 
 按 prompts/ai_entrypoint.md 和 docs/rtl_migration.md 执行。
 填 rtl_plan.json，通过 spec/freeze 后实施；逐轮证据写入 rtl_rounds.json。
@@ -277,6 +289,7 @@ def run_stage(config, stage):
                  adapt='adaptation.json', finalize='experiment_summary.json')
     _require(stage in files, 'RTL supports spec/freeze/gate1/evaluate/diagnose/adapt/finalize')
     result = dict(passed=True, target='rtl', plan_sha256=digest(plan), rounds_sha256=digest(rounds),
+                  comparison_mode=comparison.mode(config),
                   agent_auto_accept=False)
     if stage != 'spec':
         _preaudit(plan, folder)
@@ -319,6 +332,7 @@ def run_stage(config, stage):
     save(folder / files[stage], result)
     if stage in ('gate1', 'finalize'):
         verdict = dict(schema_version=1, paper_id=config['paper_id'], baseline_run_id='off',
+            comparison_mode=comparison.mode(config),
             candidate_run_id=current['variant'], passed=True, full_signoff=result.get('full_signoff', False),
             checks={'rtl_evidence_gates': True}, evidence=[str(folder / files[stage])], errors=[], agent_auto_accept=False)
         save(folder / ('audit_verdict.json' if stage == 'finalize' else 'gate1_audit.json'), validate('audit_verdict', verdict))

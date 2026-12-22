@@ -11,6 +11,7 @@ import sys
 
 from .common import PERF, RUNTIME, fast_eval_imports, load, save, sha256
 from .schemas import validate
+from . import comparison
 
 TOOLS = {
     'identity': '01_audit/audit_identity.py',
@@ -36,15 +37,19 @@ def tool(name, args, output):
     return receipt
 
 
-def score(dataset, baseline, candidate):
+def score(dataset, baseline, candidate, comparison_mode='same_binary'):
     """Runtime-weight ratio estimate; unmeasured benchmarks stay explicitly null."""
     lookup = {p['id']: p for p in dataset['points']}
     a = {p['id']: p for p in baseline['points'] if p['status'] == 'success'}
     b = {p['id']: p for p in candidate['points'] if p['status'] == 'success'}
-    if baseline['identity']['binary_sha256'] != candidate['identity']['binary_sha256']:
+    mode = comparison.mode({'comparison_mode': comparison_mode})
+    if mode == 'same_binary' and baseline['identity']['binary_sha256'] != candidate['identity']['binary_sha256']:
         raise ValueError('Same-binary OFF baseline required; frozen old binary is not comparable')
+    if mode == 'cross_binary' and (not comparison.compatible(baseline['identity'], candidate['identity'], mode)
+            or any(v.get('comparison_mode', 'same_binary') != mode for v in (baseline, candidate))):
+        raise ValueError('Cross-binary scoring requires explicitly labeled ledgers and shared frozen identities')
     if not lookup.keys() <= a.keys():
-        raise ValueError('Full same-binary baseline is required for A-runtime coefficients')
+        raise ValueError('Full frozen baseline is required for A-runtime coefficients')
     coverage, lengths, totals = defaultdict(float), {}, defaultdict(float)
     for p in lookup.values():
         coverage[p['workload']] += p['weight']
@@ -275,10 +280,10 @@ def memory_dram_profile(point):
     return result
 
 
-def diagnose(spec, dataset, baseline, candidate, output, use_xs_perf=None):
+def diagnose(spec, dataset, baseline, candidate, output, use_xs_perf=None, comparison_mode='same_binary'):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    metrics, contributions, ratios = score(dataset, baseline, candidate)
+    metrics, contributions, ratios = score(dataset, baseline, candidate, comparison_mode=comparison_mode)
     paired = [p for p in candidate['points'] if p['status'] == 'success']
     full = {p['id'] for p in paired} == {p['id'] for p in dataset['points']}
     receipts = []
@@ -300,6 +305,7 @@ def diagnose(spec, dataset, baseline, candidate, output, use_xs_perf=None):
                     cycles=p['cycles'], instructions=p['instructions']))
     columns = {key: key for key in ['benchmark', 'workload', 'point', 'weight', 'cycles', 'instructions']}
     config = dict(title=spec.get('title', spec['paper_id']) + ' weighted measured comparison',
+        comparison_mode=comparison_mode,
         context='full_population' if full else 'Subset estimate; conditional observed weights, never full signoff',
         baseline=dict(path='baseline.csv', label=baseline['variant'], columns=columns),
         candidate=dict(path='candidate.csv', label=candidate['variant'], columns=columns))

@@ -9,6 +9,7 @@ import sys
 
 from . import auditor, db, diagnostics, evaluation, orchestrator, runner, schemas
 from .common import ROOT, load, save
+from .comparison import mode
 
 
 def main(argv=None):
@@ -47,6 +48,7 @@ def main(argv=None):
         p.add_argument('--' + flag, type=Path, required=True)
     p.add_argument('--nodes', nargs='+', default=runner.NODES, choices=runner.NODES)
     p.add_argument('--jobs', type=int, default=runner.MAX_POOL_JOBS)
+    p.add_argument('--experiment', type=Path, help='Explicit experiment comparison policy')
     for command in ('plan', 'evaluate', 'ingest', 'diagnose', 'audit'):
         p = sub.add_parser(command)
         p.add_argument('--dataset', type=Path, required=True)
@@ -65,7 +67,9 @@ def main(argv=None):
             p.add_argument('--audit', type=Path, help='Independent full verdict required for published DB status')
         if command == 'diagnose':
             p.add_argument('--spec', type=Path, required=True)
+            p.add_argument('--experiment', type=Path, help='Explicit experiment comparison policy')
         if command == 'audit':
+            p.add_argument('--experiment', type=Path, help='Explicit experiment comparison policy')
             p.add_argument('--tier', type=int, choices=(1, 2, 3), default=3)
             p.add_argument('--spec', type=Path, help='Trusted paper spec binding the replacement-policy INI allowlist')
             p.add_argument('--baseline-impl', type=Path, required=True)
@@ -94,6 +98,11 @@ def main(argv=None):
     p.add_argument('--output', type=Path)
     p = sub.add_parser('init-paper')
     p.add_argument('--target', choices=('gem5', 'rtl'))
+    p.add_argument('--input')
+    p.add_argument('--paper')
+    p.add_argument('--kind', choices=('auto', 'paper', 'idea', 'issue', 'pr'))
+    for field in ('repo', 'base-ref', 'head-ref', 'patch'):
+        p.add_argument('--' + field)
     p.add_argument('--config', type=Path, help='Experiment settings JSON; flags override fields')
     for field in ('paper-id', 'title', 'subsystem', 'query', 'experiment-dir', 'worktree',
                   'config-script', 'dataset', 'baseline-ledger', 'build-info', 'baseline-variant', 'history-db'):
@@ -103,13 +112,31 @@ def main(argv=None):
     p.add_argument('--max-jobs', type=int)
     p.add_argument('--common-arg', action='append', dest='common_args')
     p.add_argument('--with-history-db', dest='use_history_db', action='store_true', default=None)
-    p = sub.add_parser('start', help='论文 / 标题 / 可选目标，生成给 AI 的接手任务书')
+    p.add_argument('--library', action='append', help='Read-only library path; repeat for multiple roots')
+    p.add_argument('--search-related', action='store_true', default=None)
+    p = sub.add_parser('start', help='paper / idea / issue / pr，生成给 AI 的接手任务书')
     p.add_argument('--target', choices=('gem5', 'rtl'))
+    p.add_argument('--input')
+    p.add_argument('--paper')
+    p.add_argument('--kind', choices=('auto', 'paper', 'idea', 'issue', 'pr'))
+    for field in ('repo', 'base-ref', 'head-ref', 'patch'):
+        p.add_argument('--' + field)
     p.add_argument('--request', type=Path, help='Minimal request JSON; flags override fields')
-    for field in ('paper', 'title', 'goal', 'subsystem', 'experiment-dir'):
+    for field in ('title', 'goal', 'subsystem', 'experiment-dir'):
         p.add_argument('--' + field)
     p.add_argument('--id', dest='paper_id')
     p.add_argument('--with-history-db', dest='use_history_db', action='store_true', default=None)
+    p.add_argument('--library', action='append', help='Read-only library path; repeat for multiple roots')
+    p.add_argument('--search-related', action='store_true', default=None)
+    p = sub.add_parser('related', aliases=['search-literature'], help='Offline paper/patent search; opt in to HTTP with --online')
+    p.add_argument('--query', required=True)
+    p.add_argument('--library', action='append')
+    p.add_argument('--kind', choices=('all', 'paper', 'patent'), default='all')
+    p.add_argument('--limit', type=int, default=10)
+    p.add_argument('--online', action='store_true')
+    p.add_argument('--provider', action='append', choices=('crossref', 'arxiv', 'patents'))
+    p.add_argument('--timeout', type=float, default=5)
+    p.add_argument('--output', type=Path)
     p = sub.add_parser('baseline', help='Fetch and pin the upstream mainline for a new experiment')
     p.add_argument('--experiment', type=Path, required=True)
     p.add_argument('--repository', type=Path)
@@ -135,6 +162,18 @@ def main(argv=None):
             from .paper_run import init_paper, start
             source = args.config if args.command == 'init-paper' else args.request
             config = load(source) if source else {}
+            if source:
+                config['_input_base'] = str(source.resolve().parent)
+                # Legacy paper paths keep their repository-relative meaning.
+                config['_input_bases'] = {'paper': str(ROOT)}
+            # An explicit CLI alias replaces either input key from the request.
+            if args.input is not None or args.paper is not None:
+                config.pop('input', None)
+                config.pop('paper', None)
+            if source:
+                for key in ('input', 'paper', 'repo', 'patch', 'library'):
+                    if getattr(args, key, None) is not None:
+                        config['_input_bases'][key] = str(ROOT)
             if 'id' in config:
                 config['paper_id'] = config.pop('id')
             config.update({k: v for k, v in vars(args).items()
@@ -142,6 +181,12 @@ def main(argv=None):
             if args.command == 'init-paper' and args.variants:
                 config['variants'] = load(args.variants)
             result = start(config) if args.command == 'start' else init_paper(config)
+        elif args.command in ('related', 'search-literature'):
+            from .library import search
+            if args.provider and not args.online:
+                raise ValueError('--provider requires --online')
+            result = search(args.query, args.library, root=ROOT, limit=args.limit, kind=args.kind,
+                            online=args.online, providers=args.provider, timeout=args.timeout)
         elif args.command == 'baseline':
             from .paper_run import prepare_baseline
             result = prepare_baseline(args.experiment, args.repository, args.remote, args.ref)
@@ -174,7 +219,8 @@ def main(argv=None):
         elif args.command == 'init-run':
             impl = schemas.validate('impl_manifest', load(args.impl))
             result = runner.new_ledger(impl['paper_id'], impl['variant'], impl['identity'],
-                                      load(args.dataset), impl['parameter_args'], impl['declared_config_changes'])
+                                      load(args.dataset), impl['parameter_args'], impl['declared_config_changes'],
+                                      comparison_mode=impl.get('comparison_mode', 'same_binary'))
             if args.output.exists():
                 existing = schemas.validate('eval_ledger', load(args.output))
                 if existing['run_id'] != result['run_id']:
@@ -183,8 +229,10 @@ def main(argv=None):
         elif args.command == 'off-equivalence':
             result = auditor.off_equivalence(load(args.baseline), load(args.ledger), args.points)
         elif args.command == 'funnel':
+            policy = load(args.experiment) if args.experiment else {}
             full = evaluation.funnel(load(args.spec), args.dataset, args.baseline, args.baseline_impl,
-                args.ledger, args.impl, args.output, args.nodes, args.jobs)
+                args.ledger, args.impl, args.output, args.nodes, args.jobs,
+                comparison_mode=mode(policy))
             result = dict(run_id=full['run_id'], final_tier=full['final_tier'],
                           full_signoff=full['full_signoff'], output=str(args.output), agent_auto_accept=False)
         elif args.command == 'plan':
@@ -197,12 +245,15 @@ def main(argv=None):
         elif args.command == 'audit':
             ledger = load(args.ledger)
             allowed = schemas.validate('paper_spec', load(args.spec))['declared_config_changes'] if args.spec else []
+            policy = load(args.experiment) if args.experiment else {}
             result = auditor.audit(load(args.baseline), ledger, load(args.dataset), ledger['tiers'][str(args.tier)], allowed,
-                                   load(args.baseline_impl), load(args.impl))
+                                   load(args.baseline_impl), load(args.impl), comparison_mode=mode(policy))
         elif args.command == 'diagnose':
             if not args.output:
                 parser.error('diagnose requires --output')
-            result = diagnostics.diagnose(load(args.spec), load(args.dataset), load(args.baseline), load(args.ledger), args.output)
+            policy = load(args.experiment) if args.experiment else {}
+            result = diagnostics.diagnose(load(args.spec), load(args.dataset), load(args.baseline), load(args.ledger), args.output,
+                                          comparison_mode=mode(policy))
         elif args.command == 'report-md':
             from .paper_report import from_archive
             result = from_archive(args.experiment_dir, args.out)

@@ -98,10 +98,10 @@ class FeatureWebTests(unittest.TestCase):
         self.assertTrue(any(r['changes'] for r in self.data['runs'].values()))
 
     def test_sanitize_nested_source_text_and_preserve_github_links(self):
-        value = {'dataset': 'node030 / open27', 'nested': ['/nfs/home/fixture/data/secret.txt', 'src/cpu/o3/lsq.cc'],
+        value = {'dataset': 'node999 / open999', 'nested': ['/srv/private/fixtures/secret.txt', 'src/cpu/o3/lsq.cc'],
                  'link': web.github('RTL', 'pull', 6587)}
         safe = web.safe_text(value)
-        self.assertNotRegex(json.dumps(safe), r'node030|open27|/nfs/home')
+        self.assertNotRegex(json.dumps(safe), r'(?:node|open)\d+|/srv/private')
         self.assertEqual(safe['nested'][1], 'src/cpu/o3/lsq.cc')
         self.assertEqual(safe['link'], 'https://github.com/OpenXiangShan/XiangShan/pull/6587')
 
@@ -110,7 +110,7 @@ class FeatureWebTests(unittest.TestCase):
             if not file.is_file():
                 continue
             text = file.read_text()
-            self.assertNotRegex(text, r'node030|open27|/nfs/home|proxy'+'chains')
+            self.assertNotRegex(text, r'(?:node|open)\d+|/srv/private|proxy'+'chains')
             if file.suffix in ('.html', '.css'):
                 self.assertNotRegex(text, r'(?:src|href)=["\']https?://|@import|url\(["\']?https?://')
         self.assertFalse(list(self.site.rglob('*.sqlite')))

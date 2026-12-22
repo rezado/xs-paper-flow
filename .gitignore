@@ -1,17 +1,22 @@
-__pycache__/
-*.pyc
-*.egg-info/
+# Machine settings, environments and caches.
+env.json
 .venv/
-/env.json
 .tmp/
+__pycache__/
+*.py[cod]
+*.egg-info/
 build/
 dist/
-*.sqlite*
-*.db
-*.db-*
-data/*.sqlite*
-data/*.db*
 
-# Large generated DIP details remain local; summaries stay versioned.
-/experiments/hawkeye/*/diagnostics/gobmk_nngs-28380/dip/pcs.csv
-/local/
+# Local databases, inputs and generated experiment evidence.
+*.sqlite*
+*.db*
+local/
+/papers/
+/data/
+/baselines/
+/experiments/
+/reports/
+*.log
+*.tmp
+*.new

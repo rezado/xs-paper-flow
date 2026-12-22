@@ -1,6 +1,7 @@
 """Offline tests verify gates and arithmetic; they are not GEM5 measurements."""
 
 from copy import deepcopy
+from dataclasses import MISSING, fields
 import json
 import math
 import os
@@ -101,7 +102,7 @@ class Fixture(unittest.TestCase):
                  identity=identity, parameter_args=[], checkpoint=str(checkpoint)), checkpoint_sha256=digest(point['id'])))
             log = folder / 'run.log'
             log.write_text('command line: ' + shlex.join(command) + '\nExiting @ tick 999 because a thread reached the max instruction count\n')
-            row = dict(id=point['id'], status='success', node='node030', returncode=0,
+            row = dict(id=point['id'], status='success', node='fixture-worker', returncode=0,
                  instructions=20000000, cycles=30000000, difftest_failures=0,
                  wall_seconds=100., ini=str(self.ini), ini_sha256=sha256(self.ini),
                  stats=str(stats), stats_sha256=sha256(stats), log=str(log),
@@ -118,7 +119,9 @@ class ContractTests(Fixture):
         for name, kind in schemas.CONTRACTS.items():
             value = schemas.json_schema(kind)
             self.assertFalse(value['additionalProperties'])
-            self.assertEqual(set(value['required']), set(value['properties']))
+            required = {f.name for f in fields(kind) if f.default is MISSING and f.default_factory is MISSING}
+            self.assertEqual(set(value['required']), required)
+            self.assertLessEqual(required, set(value['properties']))
 
     def test_ledger_roundtrip(self):
         a, _ = self.pair()
@@ -211,10 +214,10 @@ class RunnerTests(Fixture):
         with self.assertRaises(ValueError):
             runner.pending(a, 1)
 
-    def test_node035_prohibited_before_ssh(self):
+    def test_unconfigured_node_prohibited_before_ssh(self):
         with patch('subprocess.run') as run:
             with self.assertRaises(ValueError):
-                runner.probe('node035')
+                runner.probe('unconfigured-worker')
             run.assert_not_called()
 
     def test_node_admission_limits(self):
@@ -259,10 +262,10 @@ class RunnerTests(Fixture):
         path = self.root / 'ledger.json'
         save(path, a)
         samples = [dict(node=n, cpu_busy=.1, available_gib=200, admitted=True,
-                        gem5_pids=[], task_pids=[]) for n in ['node030']]
+                        gem5_pids=[], task_pids=[]) for n in ['fixture-worker']]
         states = [{name: dict(ready=False, launched=False, busy=False)},
                   {name: dict(ready=True, launched=True, busy=False)}]
-        with (patch.object(runner, 'NODES', ('node030',)),
+        with (patch.object(runner, 'NODES', ('fixture-worker',)),
               patch.object(runner, 'RUNTIME', self.root / 'runtime'),
               patch.object(runner, 'probe_all', return_value=samples),
               patch.object(runner, 'remote_state', side_effect=states),
@@ -271,7 +274,7 @@ class RunnerTests(Fixture):
               patch.object(runner, 'collect'),
               patch.object(runner, 'revalidate', return_value=success),
               patch('time.sleep')):
-            result = runner.evaluate(path, self.dataset, 1, nodes=['node030'], max_jobs=1, selected=[name])
+            result = runner.evaluate(path, self.dataset, 1, nodes=['fixture-worker'], max_jobs=1, selected=[name])
         submitted.assert_called_once()
         self.assertEqual(result['launches'], [name])
         self.assertEqual(result['points'][0]['status'], 'success')

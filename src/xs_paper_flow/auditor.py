@@ -14,7 +14,7 @@ import difflib
 import subprocess
 import sys
 
-from . import common, profile
+from . import common, profile, comparison
 from .common import PERF, check_population, load, sha256
 from .schemas import validate
 
@@ -53,14 +53,18 @@ def verify_impl(impl, ledger):
     if impl is None:
         return False
     validate('impl_manifest', impl)
-    if impl['identity'] != ledger['identity'] or impl['parameter_args'] != ledger['parameter_args']:
+    if (impl['identity'] != ledger['identity'] or impl['parameter_args'] != ledger['parameter_args']
+            or impl['declared_config_changes'] != ledger['declared_config_changes']):
         return False
     if sha256(impl['source_patch']) != impl['source_patch_sha256']:
         return False
     git_sha = subprocess.check_output(['git', '-C', impl['worktree'], 'rev-parse', 'HEAD'], text=True).strip()
     if git_sha != ledger['identity']['git_sha']:
         return False
-    if subprocess.run(['git', '-C', impl['worktree'], 'diff', '--quiet', 'HEAD'], capture_output=True).returncode:
+    if subprocess.check_output(['git', '-C', impl['worktree'], 'status', '--porcelain'], text=True).strip():
+        return False
+    if subprocess.run(['git', '-C', impl['worktree'], 'merge-base', '--is-ancestor',
+                       ledger['identity']['source_base_git_sha'], 'HEAD'], capture_output=True).returncode:
         return False
     patch = subprocess.check_output(['git', '-C', impl['worktree'], 'diff', '--no-ext-diff',
                                     ledger['identity']['source_base_git_sha'], 'HEAD'])
@@ -145,7 +149,8 @@ def independently_weighted_scores(dataset, raw_cpis):
 
 
 def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=None,
-          baseline_impl=None, candidate_impl=None):
+          baseline_impl=None, candidate_impl=None, comparison_mode='same_binary'):
+    mode = comparison.mode({'comparison_mode': comparison_mode})
     errors, evidence, checks = [], [], {}
     for label, ledger in [('baseline', baseline), ('candidate', candidate)]:
         try:
@@ -156,12 +161,17 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
             errors.append(str(exc))
     a, b = baseline['identity'], candidate['identity']
     checks['same_measurement'] = all(baseline[k] == candidate[k] == profile.measurement(dataset)[k] for k in profile.DEFAULT_MEASUREMENT)
-    checks['same_binary'] = a['binary_sha256'] == b['binary_sha256']
+    if mode == 'same_binary':
+        checks['same_binary'] = a['binary_sha256'] == b['binary_sha256']
+    else:
+        checks['cross_binary_explicit'] = True
+    checks['comparison_mode_bound'] = all(v.get('comparison_mode', 'same_binary') == mode for v in (baseline, candidate))
     checks['same_source_base'] = a['source_base_git_sha'] == b['source_base_git_sha']
     checks['source_revision_valid'] = all(re.fullmatch(r'[0-9a-f]{40}', x[k]) is not None
         for x in (a, b) for k in ('git_sha', 'source_base_git_sha'))
     try:
-        checks['build_identity_proven'] = verify_impl(baseline_impl, baseline) and verify_impl(candidate_impl, candidate)
+        proofs = [verify_impl(baseline_impl, baseline), verify_impl(candidate_impl, candidate)]
+        checks['build_identity_proven'] = all(proofs)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         checks['build_identity_proven'] = False
         errors.append(str(exc))
@@ -301,6 +311,7 @@ def audit(baseline, candidate, dataset, expected_points=None, allowed_changes=No
     errors.extend(key for key, value in checks.items() if not value and key not in errors)
     passed = all(checks.values())
     return validate('audit_verdict', dict(schema_version=1, paper_id=candidate['paper_id'],
+        comparison_mode=mode,
         baseline_run_id=baseline['run_id'], candidate_run_id=candidate['run_id'],
         passed=passed, full_signoff=passed and wanted == population,
         checks=checks, evidence=sorted(set(evidence)), errors=errors, agent_auto_accept=False))

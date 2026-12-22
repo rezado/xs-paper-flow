@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import auditor, diagnostics, runner, profile
+from . import auditor, diagnostics, runner, profile, comparison
 from .common import FAST_EVAL, ROOT, RUNTIME, check_population, load, save
 
 
@@ -93,18 +93,21 @@ def fast_eval(args, receipt):
 
 
 def funnel(spec, dataset_path, baseline_path, baseline_impl_path, candidate_path, impl_path, output,
-           nodes=runner.NODES, jobs=runner.MAX_POOL_JOBS):
+           nodes=runner.NODES, jobs=runner.MAX_POOL_JOBS, comparison_mode='same_binary'):
+    mode = comparison.mode({'comparison_mode': comparison_mode})
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     dataset, baseline = load(dataset_path), load(baseline_path)
     candidate = load(candidate_path)
-    if baseline['identity']['binary_sha256'] != candidate['identity']['binary_sha256']:
+    if mode == 'same_binary' and baseline['identity']['binary_sha256'] != candidate['identity']['binary_sha256']:
         raise ValueError('Funnel cannot mix a frozen old binary baseline with a new candidate')
+    if not all(baseline['identity'][k] == candidate['identity'][k] for k in comparison.SHARED_IDENTITY):
+        raise ValueError('Funnel requires the same frozen source base and measurement artifacts')
     # Membership is decided using only the frozen dataset and prior knowledge.
     # Refreshing timings must not reorder the registered sampling policy.
     if candidate['tiers'] != runner.tier_plan(dataset):
         raise ValueError('Candidate tiers differ from the frozen evaluation plan')
-    save(output / 'fast_plan.json', dict(tiers=candidate['tiers'], first_wave=candidate['tiers']['1']))
+    save(output / 'fast_plan.json', dict(tiers=candidate['tiers'], first_wave=candidate['tiers']['1'], comparison_mode=mode))
     dataset = refresh_dataset(dataset, baseline)
     save(output / 'dataset.json', dataset)
     baseline_impl, impl = load(baseline_impl_path), load(impl_path)
@@ -113,10 +116,10 @@ def funnel(spec, dataset_path, baseline_path, baseline_impl_path, candidate_path
         candidate = runner.evaluate(candidate_path, dataset, tier, nodes, jobs)
         names = candidate['tiers'][str(tier)]
         scoped = subset(candidate, names)
-        metrics, contributions, ratios = diagnostics.score(dataset, baseline, scoped)
+        metrics, contributions, ratios = diagnostics.score(dataset, baseline, scoped, comparison_mode=mode)
         scoped['summary'] = metrics
         verdict = auditor.audit(baseline, scoped, dataset, names,
-                                spec['declared_config_changes'], baseline_impl, impl)
+                                spec['declared_config_changes'], baseline_impl, impl, comparison_mode=mode)
         save(output / f'tier{tier}_audit.json', verdict)
         if not verdict['passed']:
             raise ValueError('Formal tier rejected by independent audit: ' + str(verdict['errors']))
@@ -128,7 +131,7 @@ def funnel(spec, dataset_path, baseline_path, baseline_impl_path, candidate_path
                   (measured[n]['cycles'] / measured[n]['instructions']) - 1
                   for n in spec['stress_points'] if n in measured]
         choice = decision(tier, metrics['delta_spec06'], stress, contributions, profile.screening(dataset))
-        result = dict(tier=tier, covered_points=len(measured), scope='full_population' if tier == 3 else 'subset_estimate',
+        result = dict(tier=tier, comparison_mode=mode, covered_points=len(measured), scope='full_population' if tier == 3 else 'subset_estimate',
              metrics=metrics, benchmark_ratios=ratios, contributions=contributions, stress_gains=stress,
              decision=choice, unique_gem5_jobs=len(candidate['launches']),
              duplicate_gem5_jobs=len(candidate['launches']) - len(set(candidate['launches'])), agent_auto_accept=False)
@@ -136,15 +139,15 @@ def funnel(spec, dataset_path, baseline_path, baseline_impl_path, candidate_path
         stages.append(result)
         if choice['action'] in ('diagnose', 'full_complete'):
             break
-    summary = dict(run_id=candidate['run_id'], tiers=stages, final_tier=stages[-1]['tier'],
+    summary = dict(run_id=candidate['run_id'], comparison_mode=mode, tiers=stages, final_tier=stages[-1]['tier'],
                    full_signoff=stages[-1]['tier'] == 3, agent_auto_accept=False)
     save(output / 'funnel.json', summary)
     return summary
 
 
-def marginal(dataset, baseline, control, candidate, names):
+def marginal(dataset, baseline, control, candidate, names, comparison_mode='same_binary'):
     """Compare three states on exactly the same covered points."""
-    a, _, _ = diagnostics.score(dataset, baseline, subset(control, names))
-    b, _, _ = diagnostics.score(dataset, baseline, subset(candidate, names))
+    a, _, _ = diagnostics.score(dataset, baseline, subset(control, names), comparison_mode=comparison_mode)
+    b, _, _ = diagnostics.score(dataset, baseline, subset(candidate, names), comparison_mode=comparison_mode)
     return {key: (1 + b[key]) / (1 + a[key]) - 1 if a[key] is not None and b[key] is not None else None
             for key in a}

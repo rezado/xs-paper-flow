@@ -109,6 +109,8 @@ def model(summary, diagnoses, ledgers):
         if expected is not None:
             close(math.expm1(math.fsum(r[label]['log'] for r in rows)), expected, label)
     return dict(transitions=transitions, benchmarks=rows, scope_points=sorted(common),
+                comparison_mode=summary.get('comparison_mode', 'same_binary'),
+                input_kind=summary.get('input_kind', 'paper'), source_ref=summary.get('source_ref', {}),
                 variants=variants, pairs=pairs, baseline_variant=base,
                 adaptation_checks=summary.get('adaptation_checks', {}), points=points)
 
@@ -481,8 +483,11 @@ def select_focus(experiment, diagnoses, data):
 
 def overview(data, focus, history):
     rows, pairs = data['benchmarks'], data['pairs']
-    title = data.get('title', '论文实测战报')
+    title = data.get('title', '实测战报')
     scope = data.get('scope', f'{len(data["scope_points"])} 个共同实测点 / 无全量签核')
+    scope += ' · ' + data.get('input_kind', 'paper') + ' · ' + data.get('comparison_mode', 'same_binary')
+    background = '<section><h2>来源与问题背景</h2><p>' + escape(data.get('problem_statement', '')) + '</p>'
+    background += table(['来源字段', '内容'], [[k, v] for k, v in data.get('source_ref', {}).items()]) + '</section>'
     cards, links = '', ''
     for a, b in pairs:
         label = f'{a}-{b}'
@@ -515,7 +520,7 @@ def overview(data, focus, history):
     narrative = '；'.join(escape(r['benchmark']) + ' ' + percent(r[first]['speedup'], 1)
                          for r in list({r['benchmark']: r for r in [*winners, *losers]}.values()))
     body = f'''<header><div class="eyebrow">XS PAPER FLOW / MEASURED EVIDENCE</div><h1>{escape(title)}</h1><p>{escape(" / ".join(data["variants"]))} · {len(data["scope_points"])} 个共同实测点。正负贡献与诊断证据可追溯。</p><nav><a href="#contribution">逐程序贡献</a>{('<a href="#prediction">预测核对</a>' if prediction else '')}<a href="#focus">代表切片</a>{('<a href="#history">历史上下文</a>' if history_html else '')}<a href="#artifacts">原始产物</a></nav></header><div class="ribbon">{escape(scope)} · 不自动采纳</div><main><div class="cards">{cards}</div>
-<section id="contribution"><span class="pill">{len(rows)} 个已测程序 · 正负项完整保留</span><h2>实测收益与回退贡献</h2><p>{escape(first)}：{narrative}。</p><div class="controls"><label for="pair">比较</label><select id="pair">{options}</select></div><div class="scroll"><div class="waterfall">{plots}</div></div><p id="budget" class="note"></p><p class="caption">柱高为可加的 suite log 贡献；程序自身 speedup 不可相加。缺少全程序覆盖时，贡献和不代表套件总分。</p><details><summary>查看全部程序数值</summary>{table(['程序', *labels], details)}</details></section>{prediction}
+{background}<section id="contribution"><span class="pill">{len(rows)} 个已测程序 · 正负项完整保留</span><h2>实测收益与回退贡献</h2><p>{escape(first)}：{narrative}。</p><div class="controls"><label for="pair">比较</label><select id="pair">{options}</select></div><div class="scroll"><div class="waterfall">{plots}</div></div><p id="budget" class="note"></p><p class="caption">柱高为可加的 suite log 贡献；程序自身 speedup 不可相加。缺少全程序覆盖时，贡献和不代表套件总分。</p><details><summary>查看全部程序数值</summary>{table(['程序', *labels], details)}</details></section>{prediction}
 <section id="focus"><h2>代表赢家与退化切片</h2><p class="muted">TEA 与 DIP 分开记账，事件/原因允许重叠；采样归因不等于可省周期。原件不可用时展示 ledger 的 CPI。</p><div class="grid">{focus_cards}</div></section>
 <section id="artifacts"><h2>原始产物与离线审计</h2><div class="links">{links}<a href="evidence/mvp_summary.json">实验摘要</a><a href="manifest.json">来源与哈希清单</a><a href="offline_audit.json">离线链接检查</a>{('<a href="narrative/index.html">连续叙事报告</a><a href="dashboard.html">内部看板预览</a>' if data.get('external_charts') else '')}</div><p class="muted">复制整个目录后直接打开 index.html；资源不依赖网络或运行服务。</p></section>{history_html}<section><h2>证据范围</h2><p>{escape(scope)}。未测物理面积、功耗、时序保持 N/A。仅离线解析与绘图，新增仿真 0、编译 0。</p></section></main>'''
     budgets = {}
@@ -548,7 +553,9 @@ def _scope_group_pack(experiment, output, summary_path, summary, ledgers, base, 
                     escape(' / '.join(g['variants'])) + '</a>：' +
                     str(g['points']) + ' 个共同已测点</li>' for g in packed)
     title = summary.get('title') or summary.get('paper_id', experiment.name)
-    body = ('<header><h1>' + escape(title) + '</h1><p>不同漏斗覆盖分别作图</p></header><main>'
+    body = ('<header><h1>' + escape(title) + '</h1><p>不同漏斗覆盖分别作图 · ' +
+            escape(summary.get('input_kind', 'paper')) + ' · ' + escape(summary.get('comparison_mode', 'same_binary')) +
+            '</p></header><main>'
             '<section><h2>按记录点集分组的比较</h2><p>每组保留原始点集、分数及校验。'
             '跨组分数与贡献不能直接合并；重用同一基线结果不新增仿真。</p><ul>' + links +
             '</ul></section><section><h2>各变体实际覆盖</h2>' +
@@ -585,6 +592,12 @@ def build_pack(experiment_dir, output_dir, history_context=None, variants=None, 
     summary = load(summary_path)
     config = load(experiment / 'experiment.json') if (experiment / 'experiment.json').exists() else {}
     spec = load(experiment / 'paper_spec.json') if (experiment / 'paper_spec.json').exists() else {}
+    from .comparison import mode, compatible
+    comparison_mode = mode(config)
+    if summary.get('comparison_mode', 'same_binary') != comparison_mode:
+        raise ValueError('Report comparison_mode differs from experiment configuration')
+    summary = dict(summary, input_kind=spec.get('input_kind', config.get('input_kind', 'paper')),
+                   source_ref=spec.get('source_ref', config.get('source_ref', {})), comparison_mode=comparison_mode)
     variants = list(variants or summary.get('variants') or config.get('variants') or
                     sorted(p.name for p in experiment.iterdir() if (p / 'eval_ledger.json').exists()))
     base = summary.get('baseline_variant', config.get('baseline_variant', 'off' if 'off' in variants else variants[0]))
@@ -596,6 +609,12 @@ def build_pack(experiment_dir, output_dir, history_context=None, variants=None, 
     audit_paths = [experiment / v / 'audit_verdict.json' for v in variants]
     if any(load(p)['passed'] is not True for p in audit_paths):
         raise ValueError('Input experiment audit failed')
+    if comparison_mode == 'cross_binary':
+        if any(load(p).get('comparison_mode', 'same_binary') != comparison_mode for p in audit_paths):
+            raise ValueError('Cross-binary report requires explicitly labeled audits')
+        if any(l.get('comparison_mode', 'same_binary') != comparison_mode or
+               not compatible(ledgers[base]['identity'], l['identity'], comparison_mode) for l in ledgers.values()):
+            raise ValueError('Cross-binary report has incompatible frozen identities')
     summary = dict(summary, baseline_variant=base)
     groups = defaultdict(list)
     for v in variants[1:]:
@@ -605,6 +624,7 @@ def build_pack(experiment_dir, output_dir, history_context=None, variants=None, 
                                 history_context, focus_points)
     data = model(summary, diagnoses, ledgers)
     data['title'] = spec.get('title') or summary.get('title') or summary.get('paper_id', experiment.name)
+    data['problem_statement'] = spec.get('problem_statement', '')
     counts = []
     for v in variants:
         population = len(ledgers[v].get('population', [])) or summary.get('variants', {}).get(v, {}).get('population_points')

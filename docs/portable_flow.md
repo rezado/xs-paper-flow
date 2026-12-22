@@ -1,5 +1,36 @@
 # 可移植研究流程
 
+## 通用来源与任务
+
+```bash
+xs-paper-flow start --input paper.pdf --kind paper --id study
+xs-paper-flow start --input notes/idea.md --kind idea --id hypothesis
+xs-paper-flow start --input https://gitlab.example/team/project/-/issues/7 --repo team/project --id bug
+xs-paper-flow start --input changes.patch --repo ../target-repo --base-ref main --head-ref fix --id patch
+xs-paper-flow start --input 'main..topic' --kind pr --target rtl --id rtl-review
+```
+
+原 --paper、paper_id 与 paper_spec.json 继续有效。auto 按结构识别 PR、Issue、paper，其余文本/笔记按 idea；歧义用 --kind 说明。所有输入可在 request.json 使用 input / paper、kind、repo、base_ref、head_ref、patch 字段传入。来源文件保存相对路径与存在时的哈希，离线建项不抓取远端，也不应用代码变更。详细识别规则与路径基准见 [运行说明](usage.md)。
+
+生成任务书按来源类型指导：paper 抽取机制、信号与开销；idea 登记假设、证伪条件与上界；issue 记录复现、根因与回归；pr 读取 diff / patch / 范围、冻结 base 并提出合入或改进建议。GEM5 Spec 和 RTL plan 都保存 input_kind 与 source_ref。报告展示实际来源、问题和变更背景，不要求 Issue / PR 填论文作者或年份。
+
+## 论文与专利检索
+
+可通过本地 `env.json` / 环境变量 `XS_PAPER_LIBRARY`（兼容别名 `XS_PAPERS_DIR`）或 `--library` 挂载本地只读论文与专利库（支持 PDF、Markdown、JSON/JSONL、CSV、BibTeX、HTML 等目录或索引文件；未配置时若仓库下存在 `papers/` 则自动读取）。
+
+- `start` 在输入为 `idea`（或显式传 `--search-related`）时自动检索本地库，生成 `related_literature.json`，并在 `ai_task.md` 中要求 AI 在设计实现前先核对命中条目并联网补查最新顶会论文与公开专利（`paper_spec.json` 更新 `sources`/`observations`，RTL 额外记录 `literature_review.json`）。
+- 独立命令 `xs-paper-flow related`（别名 `search-literature`）默认纯离线检索本地库；仅在显式加 `--online` 时按需查询 `crossref` / `arxiv` / `patents`。联网方式遵循当前环境的授权设置，临时网络设置只作用于本次命令，不得写入脚本或代码，也不得写入 Git 配置。
+
+共享库可整体复制到独立存储后设为只读。仅在被 Git 忽略的 `env.json` 中配置实际位置，例如 `{"XS_PAPER_LIBRARY": ["local/papers", "local/paper-index/catalog.json", "local/paper-index/survey.md"]}`。进程环境变量优先于该文件，`--library` 又优先于默认配置。检索默认自动读取配置，无需重复指定路径；论文原件和个人存储位置不随源码发布。
+
+## 显式跨二进制策略
+
+默认 comparison_mode=same_binary 的同二进制、OFF 等价和配置白名单要求保留。PR 或修复无需运行时开关时，在 experiment.json 显式设 comparison_mode=cross_binary，提供 baseline_ledger 与独立 baseline_impl，以及候选 worktree / build_info；例子见 [跨二进制配置](usage.md#pr--bugfix-的跨二进制对照)。该开关不会自动根据输入类型开启。
+
+freeze 只导入已冻结且完整的基线账本；每阶段核对导入副本。Gate1 以完整基线审计和 frozen_baseline_ledger_consistency 回执替代新二进制 OFF 等价，候选压力/护栏验证保留。允许两侧 binary_sha256、git_sha 不同，但 source_base_git_sha、REF、配置脚本、profile、restorer 哈希和测量窗口必须一致。分别验证各自干净源码、patch、构建和原始测量，再独立重算分母与加权结果。INI 变更仍绑定允许列表。产物与报告明确标记 cross_binary；候选升级主线、配置脚本变更或任何冻结输入变化都需要新建实验。
+
+RTL 接收相同输入及来源上下文，并继续采用自身的配置/二进制绑定、ROB 分母与官方基线对齐门禁；通用 comparison_mode 元信息不豁免任何 RTL 证据检查。
+
 ## 基线先定位、后冻结
 
 新建实验后，在真实目标仓库的 checkout 上执行：

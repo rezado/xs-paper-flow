@@ -106,7 +106,9 @@ def pending(ledger, tier):
     return [name for name in ledger['tiers'][str(tier)] if name not in attempted]
 
 
-def new_ledger(paper_id, variant, identity, dataset, args, allowed):
+def new_ledger(paper_id, variant, identity, dataset, args, allowed, comparison_mode='same_binary'):
+    from .comparison import mode
+    mode({'comparison_mode': comparison_mode})
     value = dict(schema_version=1, paper_id=paper_id,
                  run_id='paperflow-' + variant + '-' + digest([paper_id, identity, args, profile.identity(dataset)])[:16],
                  variant=variant, identity=identity, **profile.measurement(dataset), difftest=True, mem_dedup=True, tea=True, dip=True,
@@ -114,6 +116,9 @@ def new_ledger(paper_id, variant, identity, dataset, args, allowed):
                  population=[p['id'] for p in dataset['points']], tiers=tier_plan(dataset),
                  points=[], launches=[], summary={'delta_spec06': None, 'delta_specint': None,
                                                  'delta_specfp': None}, agent_auto_accept=False)
+    if comparison_mode == 'cross_binary':
+        value['comparison_mode'] = comparison_mode
+        value['run_id'] += '-cross'
     return validate('eval_ledger', value)
 
 

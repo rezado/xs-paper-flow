@@ -2,7 +2,7 @@
 
 本例综合仓库已有的 PG-MDP、SSBench、Oracle 与 MASCOT-SMB 实验，解释为什么同属“减少内存依赖开销”的论文会得到不同结果。2026-12-11 只读梳理，未启动新仿真；文中引用的是已有实验结果，不声称本轮重新验收所有 raw。通用步骤见 [机制深挖流程](../../prompts/ai_entrypoint.md)。
 
-[紧凑证据快照](mdp.evidence.json) 保存关键成绩、原件哈希、PC重复统计和模型边界，可离线复算贡献/边际比值。原始报告与账本链接用于进一步下钻；快照的算术验证不替代原始仿真验收。
+[紧凑证据快照](mdp.evidence.json) 保存关键成绩、原件哈希、PC重复统计和模型边界，可离线复算贡献/边际比值。原始报告与账本作为独立本地归档供进一步下钻，不随源码发布；快照的算术验证不替代原始仿真验收。
 
 ## 先分清模型做了什么
 
@@ -19,7 +19,7 @@
 
 ## PG：同一论文在不同基线上的效果不同
 
-原件：[原始比较](../../experiments/pg-mdp-2026/pgmdp_comparison.json)、[后续分析](../../reports/pg-mdp-v2-perf-2026/analysis_and_exploration_zh.md)、[正式分层成绩](../../reports/pg-mdp-v2-perf-2026/evidence/formal_summary.json)。百分数均为相对 IPC，表中“同容量”是对应 native control；55 点只是子集估计。
+原件：原始比较（本地归档：`experiments/pg-mdp-2026/pgmdp_comparison.json`）、后续分析（本地归档：`reports/pg-mdp-v2-perf-2026/analysis_and_exploration_zh.md`）、正式分层成绩（本地归档：`reports/pg-mdp-v2-perf-2026/evidence/formal_summary.json`）。百分数均为相对 IPC，表中“同容量”是对应 native control；55 点只是子集估计。
 
 | 对照 | 范围 | 结果 | 含义 |
 |---|---|---:|---|
@@ -36,7 +36,7 @@ PG 在小表上的边际收益不能归为优于大表；改变 SSIT 大小还�
 
 ## 为什么退化：三个能改变下一步的证据
 
-**少数标注 PC 反复违例，但不是全部负贡献。** static22 的55点有5,194次标注PC去重违例，其中5,060次发生在首次之后（97.42%）；Top10 PC×切片贡献76.97%。然而零标注违例的28个切片仍贡献约22.35%的负 log。标注群体重复率、全部PC的正增量集中度、LSQ原始RAW次数是不同分母，不能互换。见[分组贡献](../../reports/pg-mdp-v2-perf-2026/evidence/historical_contribution_groups.json)及后续分析第3节。
+**少数标注 PC 反复违例，但不是全部负贡献。** static22 的55点有5,194次标注PC去重违例，其中5,060次发生在首次之后（97.42%）；Top10 PC×切片贡献76.97%。然而零标注违例的28个切片仍贡献约22.35%的负 log。标注群体重复率、全部PC的正增量集中度、LSQ原始RAW次数是不同分母，不能互换。见分组贡献（本地归档：`reports/pg-mdp-v2-perf-2026/evidence/historical_contribution_groups.json`）及后续分析第3节。
 
 | 代表点 | 原件揭示的区别 | 应改变的决定 |
 |---|---|---|
@@ -47,13 +47,13 @@ PG 在小表上的边际收益不能归为优于大表；改变 SSIT 大小还�
 
 **恢复学习与提升净收益不同。** heal64 让同55点 RAW 从21,003到20,867，但只保留原方案约8.79%的重放消除量；IPC仍−0.009343%。它反证了“只要消灭新增违例即可兑现全部收益”，同时保留了改进训练/覆盖的研究方向。论文之外的撤销策略要作为新机制审阅。
 
-**同步范围与数据时机可比表大小更关键。** SSBench 的 strict L-S 对 astar 让 RAW25→0，却使 MDP replay5,877→389,047、点IPC−8.5411%；它等待所有更老 store 地址就绪，不能按容量不足解释。另一个纯XS候选在 milc ROI predictions=0仍+1.6229%，warmup有2次预测，提示 carry-in/轨迹分化。均见[SSBench后续证据](../../experiments/ssbench-mdp-v2-perf-2026/findings.md)。同名策略的不同等待阶段需要单独核对。
+**同步范围与数据时机可比表大小更关键。** SSBench 的 strict L-S 对 astar 让 RAW25→0，却使 MDP replay5,877→389,047、点IPC−8.5411%；它等待所有更老 store 地址就绪，不能按容量不足解释。另一个纯XS候选在 milc ROI predictions=0仍+1.6229%，warmup有2次预测，提示 carry-in/轨迹分化。均见SSBench后续证据（本地归档：`experiments/ssbench-mdp-v2-perf-2026/findings.md`）。同名策略的不同等待阶段需要单独核对。
 
-`paper_static64` 的145点性能/身份审计通过，但该轮用户≤24并发要求未满足（实际峰值26），[delivery_checks](../../reports/pg-mdp-v2-perf-2026/evidence/delivery_checks.json) 为 passed=false。成绩、正确性、资源交付与采纳分别判断。所有PG方案都未综合访问延迟、端口和频率，不能据+0.018059%直接迁移并启用RTL。
+`paper_static64` 的145点性能/身份审计通过，但该轮用户≤24并发要求未满足（实际峰值26），delivery_checks（本地归档：`reports/pg-mdp-v2-perf-2026/evidence/delivery_checks.json`） 为 passed=false。成绩、正确性、资源交付与采纳分别判断。所有PG方案都未综合访问延迟、端口和频率，不能据+0.018059%直接迁移并启用RTL。
 
 ## Oracle：判断该继续优化哪条路径
 
-原件：[五档报告](../../reports/mdp-oracle-upperbound-2026/oracle_upperbound_report_zh.md)、[正式摘要](../../experiments/mdp-oracle-upperbound-2026/experiment_summary.json)、[架构判断](../../reports/mdp-oracle-upperbound-2026/architecture_decisions.json)。固定同55点，相对原生StoreSet：
+原件：五档报告（本地归档：`reports/mdp-oracle-upperbound-2026/oracle_upperbound_report_zh.md`）、正式摘要（本地归档：`experiments/mdp-oracle-upperbound-2026/experiment_summary.json`）、架构判断（本地归档：`reports/mdp-oracle-upperbound-2026/architecture_decisions.json`）。固定同55点，相对原生StoreSet：
 
 | 模型 | SPEC06变化 | 支持的判断 |
 |---|---:|---|
@@ -68,7 +68,7 @@ Oracle不覆盖所有路径；保留真实AGU/TLB/cache、LSQ同步阶段与原�
 
 ## 实际 SMB：从“更早的值”到有限收益
 
-原件：[完整战报](../../reports/mdp-smb-breakthrough-2026/report_zh.md)、[SQ轮摘要](../../experiments/mdp-smb-breakthrough-2026/experiment_summary.json)、[PRF轮摘要](../../experiments/mdp-smb-breakthrough-2026/register_source/experiment_summary.json)。
+原件：完整战报（本地归档：`reports/mdp-smb-breakthrough-2026/report_zh.md`）、SQ轮摘要（本地归档：`experiments/mdp-smb-breakthrough-2026/experiment_summary.json`）、PRF轮摘要（本地归档：`experiments/mdp-smb-breakthrough-2026/register_source/experiment_summary.json`）。
 
 - 晚SQ dataReady、preissue应用的SMB：同55点−0.075003%。原生MR只有学习，145点零收益。
 - 改为live ready源PRF或SQ、在入队/完成前应用：register2同55点+0.264438%，145点+0.223338%；register5高门槛145点+0.201495%。保留原生StoreSets负责MDP，将SMB解耦为另一条路径。

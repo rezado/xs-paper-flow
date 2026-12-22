@@ -5,6 +5,7 @@ import math
 
 from .common import load
 from .schemas import validate
+from .comparison import mode, compatible
 
 
 def _text(value):
@@ -64,13 +65,15 @@ def _advice(rows, score, full):
 
 
 def markdown(config, spec, results, population, audited=False, missing=()):
+    comparison_mode = mode(config)
+    kind = spec.get('input_kind', config.get('input_kind', 'paper'))
     suite_name = _text(config.get('suite_name', 'Benchmark suite'))
     groups = group_scores(results)
     if not groups:
         raise ValueError('No measured candidates')
     status = '测量账本已审计' if audited else '探索结果'
     out = [f"# {_text(config['title'])}", '',
-           f"> GEM5 · {status} · 正式 CI 需另核验 · 对照 `{_text(config['baseline_variant'])}`", '',
+           f"> GEM5 · {status} · 正式 CI 需另核验 · 对照 `{_text(config['baseline_variant'])}` · {kind} · `{comparison_mode}`", '',
            '## 结论', '']
     if missing:
         out += ['缺少诊断，未参与比较　' + '、'.join(missing), '']
@@ -99,18 +102,26 @@ def markdown(config, spec, results, population, audited=False, missing=()):
             scores = ' | '.join(_pct(metrics[k]) for k in ('delta_spec06', 'delta_specint', 'delta_specfp'))
             tables.append(f"| `{_text(v)}` | {scores} | {_endpoint(rows, 1)} | {_endpoint(rows, -1)} |")
         tables.append('')
+    if spec.get('problem_statement'):
+        out += ['', '## 问题与变更背景', '', _text(spec['problem_statement'])]
+    for key, label in [('acceptance_criteria', '验收条件'), ('code_changes', '代码改动')]:
+        if spec.get(key):
+            out += ['', '## ' + label, '', *['- ' + _text(x) for x in spec[key]]]
     if spec.get('hypothesis'):
-        out += ['', '## 论文机制与本地假设', '', _text(spec['hypothesis'])]
+        out += ['', '## ' + ('论文机制与本地假设' if kind == 'paper' else '机制与可证伪假设'), '', _text(spec['hypothesis'])]
     out += ['', '## 性能对比', '',
             '正值表示加速。切片按加权贡献选取，括号内是该点 IPC 变化，不能相加得到套件收益。', '',
             *tables, '## 口径与证据', '',
-            '同二进制对照，按冻结权重聚合程序 CPI 后对加速比取几何平均。子集仅代表已测范围。'
+            ('同二进制对照（same_binary）' if comparison_mode == 'same_binary' else '跨二进制对照（cross_binary），各自独立实现清单与冻结基线') +
+            '，按冻结权重聚合程序 CPI 后对加速比取几何平均。子集仅代表已测范围。'
             '局部收益不证明因果关系，微小差异需要复核。', '',
             f"实验 `{_text(config['paper_id'])}`，基线运行 `{_text(results[groups[0][0]]['baseline_run_id'])}`。", '']
     for v, result in results.items():
         out.append(f"- `{_text(v)}` · `{_text(result['candidate_run_id'])}`")
     if spec.get('sources'):
-        out += ['', '### 论文与参考资料', '', *[f'- {_text(x)}' for x in spec['sources']]]
+        out += ['', '### ' + ('论文与参考资料' if kind == 'paper' else '来源与参考资料'), '', *[f'- {_text(x)}' for x in spec['sources']]]
+    if spec.get('source_ref'):
+        out += ['', '### 来源上下文', '', *[f'- {_text(k)}: {_text(v)}' for k, v in spec['source_ref'].items()]]
     return '\n'.join(out) + '\n'
 
 
@@ -136,6 +147,8 @@ def from_archive(folder, output):
     spec = load(folder / 'paper_spec.json')
     base = config.setdefault('baseline_variant', 'off')
     baseline = validate('eval_ledger', load(folder / base / 'eval_ledger.json'))
+    if baseline.get('comparison_mode', 'same_binary') != mode(config):
+        raise ValueError('Baseline comparison_mode differs from experiment configuration')
 
 
     def points(ledger):
@@ -154,7 +167,8 @@ def from_archive(folder, output):
         rows = result['contributions']
         after = points(ledger)
         if (result['baseline_run_id'] != baseline['run_id'] or result['candidate_run_id'] != ledger['run_id']
-                or result['paper_id'] != config['paper_id'] or ledger['identity'] != baseline['identity']
+                or result['paper_id'] != config['paper_id'] or not compatible(baseline['identity'], ledger['identity'], mode(config))
+                or ledger.get('comparison_mode', 'same_binary') != mode(config)
                 or set(ledger['population']) != set(baseline['population'])
                 or not rows or len(rows) != len(after) or set(after) != {r['id'] for r in rows}
                 or any(before.get(p['id']) != p['before_cpi'] or after[p['id']] != p['after_cpi']

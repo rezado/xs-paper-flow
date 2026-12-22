@@ -5,15 +5,16 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from urllib.parse import unquote, urlsplit
 
 from . import auditor, diagnostics, evaluation, orchestrator, paper_report, runner, baseline as mainline, profile
 from .common import ROOT, digest, environment, load, save, sha256
 from .schemas import validate
+from . import comparison, inputs, library
 
 
 def _config(experiment):
     config = load(experiment) if isinstance(experiment, (str, Path)) else dict(experiment)
+    library.validate_options(config)
     for key in ('paper_id', 'title'):
         if not config.get(key):
             raise ValueError('Missing required field / 缺少必填项: ' + key)
@@ -22,6 +23,7 @@ def _config(experiment):
     config.setdefault('subsystem', 'auto')
     config.setdefault('experiment_dir', 'experiments/' + config['paper_id'])
     config.setdefault('target', 'gem5')
+    config['comparison_mode'] = comparison.mode(config)
     if config['target'] not in ('gem5', 'rtl'):
         raise ValueError('target must be gem5 or rtl')
     config.setdefault('use_history_db', False)
@@ -51,10 +53,10 @@ def _config(experiment):
         raise ValueError('agent_auto_accept must remain false')
     config['agent_auto_accept'] = False
     env = environment()
-    for key in ('dataset', 'baseline_ledger', 'worktree', 'build_info'):
+    for key in ('dataset', 'baseline_ledger', 'baseline_impl', 'worktree', 'build_info'):
         if not config.get(key) and env.get('XS_' + key.upper()):
             config[key] = env['XS_' + key.upper()]
-    for key in ('experiment_dir', 'dataset', 'baseline_ledger', 'worktree', 'build_info', 'history_db'):
+    for key in ('experiment_dir', 'dataset', 'baseline_ledger', 'baseline_impl', 'worktree', 'build_info', 'history_db'):
         if config.get(key):
             config[key] = str((ROOT / Path(config[key]).expanduser()).resolve())
     return config
@@ -72,6 +74,11 @@ def _paths(config, variant):
 
 def init_paper(config):
     supplied = load(config) if isinstance(config, (str, Path)) else dict(config)
+    if supplied.get('input') or supplied.get('paper'):
+        supplied = inputs.normalize(supplied, ROOT)
+    else:
+        supplied.pop('_input_base', None)
+        supplied.pop('_input_bases', None)
     config = _config(supplied)
     if config['target'] == 'rtl':
         from .rtl_migration import init
@@ -79,17 +86,17 @@ def init_paper(config):
     experiment = Path(config['experiment_dir'])
     stored = dict(supplied, paper_id=config['paper_id'], title=config['title'],
                   subsystem=config['subsystem'], experiment_dir=_portable(experiment),
-                  use_history_db=config['use_history_db'], baseline_policy=config['baseline_policy'], agent_auto_accept=False)
+                  use_history_db=config['use_history_db'], baseline_policy=config['baseline_policy'],
+                  comparison_mode=config['comparison_mode'], agent_auto_accept=False)
     if 'variants' in supplied:
         stored['variants'] = config['variants']
     if not config['use_history_db']:
         stored.pop('history_db', None)
-    for key in ('worktree', 'dataset', 'baseline_ledger', 'build_info', 'history_db'):
+    for key in ('worktree', 'dataset', 'baseline_ledger', 'baseline_impl', 'build_info', 'history_db'):
         if stored.get(key):
             stored[key] = _portable(config[key])
-    if stored.get('paper') and _is_paper_path(stored['paper']):
-        stored['paper'] = _portable(stored['paper'])
     experiment.mkdir(parents=True, exist_ok=False)
+    library.attach(stored, experiment, ROOT)
     save(experiment / 'experiment.json', stored)
     spec = dict(schema_version=1, paper_id=config['paper_id'], title=config['title'],
         venue_year='', authors=[], sources=[stored['paper']] if stored.get('paper') else [],
@@ -99,6 +106,9 @@ def init_paper(config):
         declared_config_changes=sorted({p for v in config['variants'].values()
                                        for p in v.get('declared_config_changes', [])}),
         agent_auto_accept=False)
+    spec.update(input_kind=config.get('input_kind', 'paper'), source_ref=stored.get('source_ref', {}),
+                problem_statement=config.get('problem_statement', config.get('goal', '')),
+                acceptance_criteria=config.get('acceptance_criteria', []), code_changes=config.get('code_changes', []))
     spec.update(config.get('paper_spec', {}))
     save(experiment / 'paper_spec.json', validate('paper_spec', spec))
     # Stable receipts let AI add candidate variants after reading the paper.
@@ -126,22 +136,10 @@ def init_paper(config):
                 flow_config=str(experiment / 'flow_config.json'), agent_auto_accept=False)
 
 
-def _is_paper_path(paper):
-    return not urlsplit(paper).scheme and paper.lower().endswith('.pdf')
-
-
 def start(request):
-    request = dict(request)
-    paper = request.get('paper', '').strip()
-    if not paper:
-        raise ValueError('start requires --paper or request.json paper / 请提供论文或优化想法')
-    request['paper'] = paper
-    if not request.get('title'):
-        source = urlsplit(paper)
-        request['title'] = ((unquote(Path(source.path).stem) or source.netloc).replace('_', ' ').replace('-', ' ')
-                            if source.scheme or _is_paper_path(paper) else paper.splitlines()[0][:64])
+    request = inputs.normalize(request, ROOT)
     if not request.get('paper_id'):
-        request['paper_id'] = re.sub(r'[^\w-]+', '-', request['title'].lower()).strip('-_') or 'paper-' + digest(paper)[:8]
+        request['paper_id'] = re.sub(r'[^\w-]+', '-', request['title'].lower()).strip('-_') or 'paper-' + digest(request['input'])[:8]
     result = init_paper(request)
     if request.get('target') == 'rtl':
         return result
@@ -150,10 +148,14 @@ def start(request):
     task = f'''# 实验任务：{config['title']}
 
 来源：{config['paper']}
+{inputs.task_context(config)}
+对比模式：{comparison.mode(config)}
 目标与约束：{config.get('goal') or '根据来源制定可证伪目标和实验预算'}
 实验配置：{_portable(experiment / 'experiment.json')}
 
-按 prompts/ai_entrypoint.md 探索论文在当前基线上的净性能收益。区分原论文、适配和新假设。
+{library.handoff(config, ROOT)}
+
+按 prompts/ai_entrypoint.md 执行对应输入类型的任务，保留正确性、收益与代价证据。
 实施前执行 `xs-paper-flow baseline --experiment {_portable(experiment / 'experiment.json')} --repository <upstream-checkout>`；
 默认选择远端默认主线并冻结实际 SHA。后续构建使用该回执的 revision，不在每轮刷新。
 补齐环境与候选后可执行：
@@ -203,13 +205,19 @@ def frozen_inputs(config):
     relevant = {k: config.get(k) for k in (
         'paper_id', 'target', 'baseline_variant', 'variants', 'common_args',
         'config_script', 'baseline_policy', 'worktree')}
-    return dict(config_sha256=digest(relevant), dataset_sha256=sha256(config['dataset']),
+    # Preserve historical same-binary fingerprints and resumable flow state.
+    if comparison.mode(config) == 'cross_binary':
+        relevant['comparison_mode'] = 'cross_binary'
+    result = dict(config_sha256=digest(relevant), dataset_sha256=sha256(config['dataset']),
                 profile_policy_sha256=profile.identity(data),
                 baseline_ledger_sha256=sha256(config['baseline_ledger']),
                 spec_sha256=sha256(experiment / 'paper_spec.json'),
                 build_info_sha256=sha256(config['build_info']),
                 baseline_receipt_sha256=sha256(experiment / 'baseline_receipt.json')
                     if (experiment / 'baseline_receipt.json').is_file() else None)
+    if comparison.mode(config) == 'cross_binary':
+        result['baseline_impl_sha256'] = sha256(config['baseline_impl'])
+    return result
 
 
 def freeze(config):
@@ -218,6 +226,22 @@ def freeze(config):
     if not receipt['complete'] or receipt['unit_build']['returncode'] or any(t['returncode'] for t in receipt['unit_tests']):
         raise ValueError('A successful build and production unit tests are required')
     initial = validate('eval_ledger', load(config['baseline_ledger']))
+    mode = comparison.mode(config)
+    baseline_impl = None
+    if mode == 'cross_binary':
+        if not config.get('baseline_impl'):
+            raise ValueError('cross_binary requires an independent baseline_impl')
+        baseline_impl = validate('impl_manifest', load(config['baseline_impl']))
+        if (baseline_impl['identity'] != initial['identity'] or baseline_impl['parameter_args'] != initial['parameter_args']
+                or baseline_impl['declared_config_changes'] != initial['declared_config_changes']
+                or Path(baseline_impl['worktree']).resolve() == Path(config['worktree']).resolve()):
+            raise ValueError('cross_binary baseline_impl must bind the frozen ledger and use a separate worktree')
+        if info.get('base_git_sha') != initial['identity']['source_base_git_sha']:
+            raise ValueError('cross_binary build must use the same source_base_git_sha')
+        settings = config['variants'][config['baseline_variant']]
+        if (config['common_args'] + settings['args'] != initial['parameter_args']
+                or settings['declared_config_changes'] != initial['declared_config_changes']):
+            raise ValueError('cross_binary baseline settings must match the frozen ledger')
     identity = dict(initial['identity'])
     if config['baseline_policy'] == 'latest_mainline':
         pin_file = Path(config['experiment_dir']) / 'baseline_receipt.json'
@@ -247,9 +271,19 @@ def freeze(config):
         raise ValueError('Select a config script within the isolated implementation worktree')
     identity.update(git_sha=info['git_sha'], binary=info['binary'], binary_sha256=sha256(info['binary']),
                     config_script=str(script), config_script_sha256=sha256(script))
+    if mode == 'cross_binary' and not comparison.compatible(initial['identity'], identity, mode):
+        raise ValueError('cross_binary requires identical source base, REF, config script, profile and restorer')
     dataset = load(config['dataset'])
     for variant, settings in config['variants'].items():
         folder, ledger_path, impl_path = _paths(config, variant)
+        if mode == 'cross_binary' and variant == config['baseline_variant']:
+            impl = dict(baseline_impl, paper_id=config['paper_id'], variant=variant, comparison_mode=mode)
+            ledger = dict(initial, paper_id=config['paper_id'], variant=variant, comparison_mode=mode)
+            if ledger_path.exists() and load(ledger_path) != ledger:
+                raise ValueError('Frozen cross_binary baseline ledger changed')
+            save(ledger_path, validate('eval_ledger', ledger))
+            save(impl_path, validate('impl_manifest', impl))
+            continue
         args = config['common_args'] + settings.get('args', [])
         allowed = settings.get('declared_config_changes', [])
         impl = dict(schema_version=1, paper_id=config['paper_id'], variant=variant,
@@ -258,6 +292,8 @@ def freeze(config):
             parameter_args=args, declared_config_changes=allowed,
             hardware_bits={'complete_hardware_bits': None},
             tests={'production_unit_tests': info['build_receipt']}, agent_auto_accept=False)
+        if mode == 'cross_binary':
+            impl['comparison_mode'] = mode
         validate('impl_manifest', impl)
         if ledger_path.exists():
             existing = validate('eval_ledger', load(ledger_path))
@@ -265,11 +301,20 @@ def freeze(config):
                 raise ValueError('Existing measurements use a different evaluation policy')
             if any(existing[k] != impl[k] for k in ('paper_id', 'variant', 'identity', 'parameter_args', 'declared_config_changes')):
                 raise ValueError('Existing measurements belong to another configuration; use a distinct variant')
+            if existing.get('comparison_mode', 'same_binary') != mode:
+                raise ValueError('Existing measurements use a different comparison_mode')
         else:
-            save(ledger_path, runner.new_ledger(config['paper_id'], variant, identity, dataset, args, allowed))
+            save(ledger_path, runner.new_ledger(config['paper_id'], variant, identity, dataset, args, allowed, comparison_mode=mode))
         save(impl_path, impl)
     save(binding, inputs)
-    return dict(status='frozen', variants=list(config['variants']), agent_auto_accept=False)
+    return dict(status='frozen', variants=list(config['variants']), comparison_mode=mode, agent_auto_accept=False)
+
+
+def _cross_baseline_consistency(config):
+    frozen = dict(load(config['baseline_ledger']), paper_id=config['paper_id'],
+                  variant=config['baseline_variant'], comparison_mode='cross_binary')
+    if load(_paths(config, config['baseline_variant'])[1]) != frozen:
+        raise ValueError('Frozen cross_binary baseline ledger changed')
 
 
 def gate1(config):
@@ -278,14 +323,24 @@ def gate1(config):
     dataset = load(config['dataset'])
     base = config['baseline_variant']
     base_folder, base_path, base_impl = _paths(config, base)
-    baseline = runner.evaluate(base_path, dataset, 3, config['nodes'], config['max_jobs'])
+    mode = comparison.mode(config)
+    baseline = (load(base_path) if mode == 'cross_binary' else
+                runner.evaluate(base_path, dataset, 3, config['nodes'], config['max_jobs']))
     verdict = auditor.audit(baseline, baseline, dataset, baseline['population'], [],
-                            load(base_impl), load(base_impl))
+                            load(base_impl), load(base_impl), comparison_mode=mode)
     save(base_folder / 'audit_verdict.json', verdict)
-    equivalence = auditor.off_equivalence(load(config['baseline_ledger']), baseline, baseline['population'])
+    if mode == 'cross_binary':
+        frozen = dict(load(config['baseline_ledger']), paper_id=config['paper_id'], variant=base, comparison_mode=mode)
+        equivalence = dict(comparison_mode=mode, comparison_kind='frozen_baseline_ledger_consistency',
+            baseline_run_id=frozen['run_id'], candidate_run_id=baseline['run_id'],
+            frozen_ledger_sha256=sha256(config['baseline_ledger']),
+            copied_ledger_sha256=sha256(base_path), passed=baseline == frozen, agent_auto_accept=False)
+    else:
+        equivalence = auditor.off_equivalence(load(config['baseline_ledger']), baseline, baseline['population'])
+        equivalence['comparison_mode'] = mode
     save(base_folder / 'functional_equivalence.json', equivalence)
     if not verdict['passed'] or not verdict['full_signoff'] or not equivalence['passed']:
-        raise ValueError('Full same-binary baseline audit / frozen-baseline equivalence failed')
+        raise ValueError('Full baseline audit / frozen-baseline equivalence failed (' + mode + ')')
     results = {}
     for variant, settings in config['variants'].items():
         if variant == base:
@@ -294,9 +349,9 @@ def gate1(config):
         points = list(dict.fromkeys(spec['stress_points'] + spec['guard_points'])) or load(path)['tiers']['1']
         candidate = runner.evaluate(path, dataset, 1, config['nodes'], config['max_jobs'], points)
         scoped_candidate = evaluation.subset(candidate, points)
-        scoped_candidate['summary'] = diagnostics.score(dataset, baseline, scoped_candidate)[0]
+        scoped_candidate['summary'] = diagnostics.score(dataset, baseline, scoped_candidate, comparison_mode=mode)[0]
         verdict = auditor.audit(baseline, scoped_candidate, dataset, points,
-            settings.get('declared_config_changes', []), load(base_impl), load(impl_path))
+            settings.get('declared_config_changes', []), load(base_impl), load(impl_path), comparison_mode=mode)
         activity = {}
         for name in settings.get('observer_counters', []):
             values = []
@@ -328,7 +383,7 @@ def evaluate(config):
         spec = load(Path(config['experiment_dir']) / 'paper_spec.json')
         spec['declared_config_changes'] = settings.get('declared_config_changes', [])
         results[variant] = evaluation.funnel(spec, config['dataset'], base_path, base_impl,
-            path, impl, folder / 'funnel', config['nodes'], config['max_jobs'])
+            path, impl, folder / 'funnel', config['nodes'], config['max_jobs'], comparison_mode=comparison.mode(config))
     return results
 
 
@@ -342,7 +397,7 @@ def diagnose(config):
             continue
         folder, path, _ = _paths(config, variant)
         result = diagnostics.diagnose(spec, dataset, baseline, load(path), folder / 'diagnostics',
-                                      use_xs_perf=config.get('use_xs_perf'))
+                                      use_xs_perf=config.get('use_xs_perf'), comparison_mode=comparison.mode(config))
         results[variant] = result
         if config.get('use_history_db') is True:
             from . import kb_bridge
@@ -378,14 +433,15 @@ def finalize(config):
     for variant, ledger in ledgers.items():
         folder, _, _ = _paths(config, variant)
         names = [p['id'] for p in ledger['points'] if p['status'] == 'success']
-        metrics, rows, _ = diagnostics.score(dataset, ledgers[base], ledger)
+        metrics, rows, _ = diagnostics.score(dataset, ledgers[base], ledger, comparison_mode=comparison.mode(config))
         if variant != base:
             results[variant] = dict(metrics=metrics, contributions=rows,
                 baseline_run_id=ledgers[base]['run_id'], candidate_run_id=ledger['run_id'])
         # Final scope also includes Gate1 points outside the last funnel tier.
         scoped_ledger = dict(ledger, summary=metrics)
         verdict = auditor.audit(ledgers[base], scoped_ledger, dataset, names,
-            config['variants'][variant].get('declared_config_changes', []), impls[base], impls[variant])
+            config['variants'][variant].get('declared_config_changes', []), impls[base], impls[variant],
+            comparison_mode=comparison.mode(config))
         save(folder / 'audit_verdict.json', verdict)
         audits[variant] = verdict
         funnel = folder / 'funnel/funnel.json'
@@ -403,13 +459,16 @@ def finalize(config):
     for a, b in combinations(ordered, 2):
         names = sorted({p['id'] for p in ledgers[a]['points'] if p['status'] == 'success'} &
                        {p['id'] for p in ledgers[b]['points'] if p['status'] == 'success'})
-        metrics = evaluation.marginal(dataset, ledgers[base], ledgers[a], ledgers[b], names)
+        metrics = evaluation.marginal(dataset, ledgers[base], ledgers[a], ledgers[b], names,
+                                      comparison_mode=comparison.mode(config))
         transitions.append(dict(before=a, after=b, common_scope_points=names, points=len(names), metrics=metrics))
     full = all(a['passed'] and a['full_signoff'] for a in audits.values())
     # A completed local measurement is not a verified CI run. No implicit acceptance.
     ci_verified = False
     best = paper_report.best_variant(results) if all(a['passed'] for a in audits.values()) else None
     summary = dict(paper_id=config['paper_id'], title=config['title'], subsystem=config['subsystem'],
+        input_kind=config.get('input_kind', 'paper'), source_ref=config.get('source_ref', {}),
+        comparison_mode=comparison.mode(config),
         baseline_variant=base, identity=ledgers[base]['identity'], variants=variants,
         best_variant=best, benchmark_count=len({p['benchmark'] for p in dataset['points']}),
         transitions=transitions, local_full_coverage=full, ci_verified=ci_verified, full_signoff=False,
@@ -418,6 +477,7 @@ def finalize(config):
     save(experiment / 'experiment_summary.json', summary)
     save(experiment / 'mvp_summary.json', summary)
     verdict = dict(schema_version=1, paper_id=config['paper_id'], baseline_run_id=ledgers[base]['run_id'],
+        comparison_mode=comparison.mode(config),
         candidate_run_id=ledgers[ordered[-1]]['run_id'], passed=all(a['passed'] for a in audits.values()),
         full_signoff=False, checks={v: a['passed'] for v, a in audits.items()},
         evidence=[str(_paths(config, v)[0] / 'audit_verdict.json') for v in ledgers],
@@ -442,6 +502,8 @@ def run_stage(experiment, stage):
     required = dict(freeze=('worktree', 'dataset', 'baseline_ledger', 'build_info'),
                     gate1=('dataset', 'baseline_ledger'), evaluate=('dataset',),
                     diagnose=('dataset',), finalize=('dataset',)).get(stage, ())
+    if stage == 'freeze' and comparison.mode(config) == 'cross_binary':
+        required = (*required, 'baseline_impl')
     for key in required:
         if not config.get(key) or not Path(config[key]).exists():
             raise ValueError(f'{stage}: Missing {key} / 缺少 {key}，请补齐 experiment.json 或 XS_{key.upper()} / env.json')
@@ -451,6 +513,8 @@ def run_stage(experiment, stage):
     if stage in ('gate1', 'evaluate', 'diagnose', 'adapt', 'finalize'):
         if not binding.is_file() or load(binding) != frozen_inputs(config):
             raise ValueError('Frozen inputs changed; do not reuse the previous stage state')
+        if comparison.mode(config) == 'cross_binary':
+            _cross_baseline_consistency(config)
     result = STAGES[stage](config)
     if stage in ('freeze', 'evaluate', 'diagnose'):
         save(Path(config['experiment_dir']) / (stage + '_receipt.json'), result)

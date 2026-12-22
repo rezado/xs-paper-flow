@@ -6,14 +6,27 @@ Python 3.11+，核心仅依赖标准库。所有示例以仓库根为工作目�
 
 ## 极简入口与 AI 接手
 
-用户给论文来源和标题，可选附目标约束：
+用户给 paper / idea / issue / pr 来源，可选附标题和目标约束：
 
 ```bash
 xs-paper-flow start --paper papers/my-paper.pdf --title "我的优化论文" \
   --id my-paper --goal "不增加硬件状态，先做代表点快筛"
 ```
 
-参数：`--paper` 接受 PDF 路径、URL 或想法文字；`--title` 省略时从文件名或想法推导；`--id` 从标题生成；`--goal` 可选；`--subsystem` 默认 auto；`--experiment-dir` 默认 `experiments/<paper_id>`；`--with-history-db` 默认关闭。
+`--input` 是通用入口，`--paper` 保留为兼容别名；`--kind auto|paper|idea|issue|pr` 默认 auto。`--title` 省略时从文件名或文字推导；`--id` 从标题生成；`--goal` 可选；`--subsystem` 默认 auto；`--experiment-dir` 默认 `experiments/<paper_id>`；`--with-history-db` 默认关闭。`init-paper` 同样接受输入、类型和来源上下文参数，原来的 ID + title 用法保留。
+
+```bash
+xs-paper-flow start --input '共享队列标签可能减少状态开销' --kind idea --id queue-idea
+xs-paper-flow start --input notes/issue.md --kind issue --repo ../target-repo --id queue-bug
+xs-paper-flow start --input https://github.com/owner/repo/pull/42 --repo owner/repo \
+  --base-ref main --head-ref fix --patch changes.diff --id review-pr
+xs-paper-flow start --input 'main..fix' --repo ../target-repo --id range-review
+xs-paper-flow start --input notes/proposal.md --kind idea --target rtl --id rtl-idea
+```
+
+auto 优先识别 PR URL（pull / pulls / merge_requests）、`owner/repo#42`、`.patch` / `.diff` 和 `base..head` / `base...head`；其次识别 Issue URL、issue/bug 文件名、带 issue 字段的 JSON 及明确故障描述；PDF、其他 HTTP(S) 来源和含 Abstract / arXiv / DOI / 论文标记的文本按 paper；其他笔记、自由文本按 idea。短引用 `owner/repo#42` 可能有歧义，Issue 请指定 `--kind issue`。任意文本语义无法可靠猜测时显式给 kind。
+
+本地 `.pdf` / `.md` / `.txt` / `.patch` / `.diff` / `.json` 按文件来源记录，存在时记录 SHA256；文件尚未下载也可建项。request/config JSON 内新增 input 与 repo/patch 相对路径以该 JSON 所在目录为基准；旧 paper 字段保留以工具仓库根为基准的行为。CLI 来源参数以工具仓库根为基准，包括覆盖 request 字段时。保存时统一改为工具仓库根的相对路径。repo / base_ref / head_ref / patch 是上下文，不会自动 checkout、应用 patch 或访问远端。建项阶段不联网。
 
 也可 `xs-paper-flow start --request request.json`，命令行覆盖文件字段：
 
@@ -21,7 +34,22 @@ xs-paper-flow start --paper papers/my-paper.pdf --title "我的优化论文" \
 {"paper": "https://example.org/paper.pdf", "title": "我的优化论文", "goal": "先验证机制"}
 ```
 
+通用请求可写为 `{"input":"changes.patch","kind":"pr","repo":"../target-repo","base_ref":"main","head_ref":"fix"}`。`paper_id`、`paper_spec.json` 文件名与旧字段保持兼容；Spec 可选增加 input_kind、source_ref、problem_statement、acceptance_criteria、code_changes，旧 Spec 无需迁移。
+
 生成 `experiment.json`、`paper_spec.json`、`flow_config.json`、`ai_task.md`。建项不检查测量环境、不编译、不仿真。把任务书和[AI 入口操作手册](../prompts/ai_entrypoint.md)交给 AI，由其按当前 Git/worktree 规则实施、补齐规格与构建/环境证据、推进探索并输出 Markdown 报告。
+
+### 相关论文与专利检索（Idea 默认联动）
+
+```bash
+# 仅离线检索本地配置的论文/专利库（env.json 中的 XS_PAPER_LIBRARY 或 --library）
+xs-paper-flow related --query "memory dependence prefetch" --kind all --limit 10
+
+# 显式开启在线补充检索（可选 --provider crossref / arxiv / patents）
+xs-paper-flow related --query "store sets memory dependence" --online --provider arxiv --provider patents
+```
+
+- `start --input "..." --kind idea` 会自动检索已配置的本地论文/专利库，将命中结果写入实验目录的 `related_literature.json`，并在 `ai_task.md` 内嵌检索结果与 AI 补查要求（其他类型可通过 `--search-related` 开启）。
+- 未配置本地库或网络不可达时均优雅降级，不阻塞建项。
 
 ## 极简 experiment.json
 
@@ -49,6 +77,30 @@ xs-paper-flow init-paper --config paper.json
 ```
 
 AI 读完论文并实现后，填写实际参数、合法的 INI 配置差异与观察计数器。不要把示例参数当成已存在的 GEM5 开关。`baseline_variant` 默认 off，节点与并发预算来自本地环境，未配置允许节点则不调度。允许任意候选目录名，如 v1、lite、deep。
+
+## PR / Bugfix 的跨二进制对照
+
+默认 `comparison_mode="same_binary"` 保留同二进制 runtime flag、OFF 功能等价与 INI 白名单审计。不能只改 ledger 来允许不同二进制。对直接修改默认代码或静态配置的 PR / Issue，在 **experiment.json 显式声明**：
+
+```json
+{
+  "comparison_mode": "cross_binary",
+  "baseline_ledger": "local/base/eval_ledger.json",
+  "baseline_impl": "local/base/impl_manifest.json",
+  "worktree": "../candidate-worktree",
+  "build_info": "local/candidate/build_info.json",
+  "config_script": "configs/example.py",
+  "variants": {"off": {"args": []}, "fix": {"args": []}}
+}
+```
+
+这是补充到已建项配置的片段，仍需 dataset 与实际构建回执。baseline ledger 必须是完整、已成功测量的冻结基线，baseline_impl 绑定原身份、参数、配置差异及独立的干净源码 worktree；候选 build_info 的 base_git_sha 必须等于基线 source_base_git_sha。默认 latest_mainline 仍要求 baseline_receipt.json 与主线 revision 一致；历史基线须显式 baseline_policy=explicit_ledger。`--base-ref` 只记录上下文；需要选择非默认主线时，baseline 命令显式传 `--ref`。
+
+freeze 导入原基线而不重建 OFF，候选使用自己的构建与实现清单。Gate1 完整审计基线，并记录 frozen_baseline_ledger_consistency 回执，再核验候选 stress / guard 点和已声明观察计数器。每个后续阶段检查导入基线与冻结账本一致。跨二进制不要求新二进制 OFF 等价于旧二进制；INI 仍只允许 spec 中声明的差异。
+
+两侧必须同 source_base_git_sha、ref_sha256、config_script_sha256、profile_sha256、restorer_sha256、seed 与窗口。各自验证干净 Git revision、source_patch、构建、原始日志、stats、checkpoint、退休指令/周期分母和独立加权公式。没有额外运行时开关也可验证，但所有正确性、回归、成本和正式 CI 边界继续保留。修改配置脚本内容会改变哈希，不能在该模式混用。
+
+正常 `paper-stage / flow` 从实验配置取得模式。直接使用 `audit` / `funnel` / `diagnose` 时还需传 `--experiment experiments/review-pr/experiment.json`；省略时严格按 same_binary。各层回执、最终 verdict、Markdown 和 HTML 明示 cross_binary，不等同于正式 CI 通过。
 
 ## 一次性环境设置
 

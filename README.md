@@ -1,6 +1,6 @@
 # xs-paper-flow
 
-从论文中寻找能在当前香山基线上带来净性能收益的机制。默认用 GEM5 探索，按需迁移 RTL。以 Markdown 交付结论和证据，可选 HTML 图表。
+从 paper / idea / issue / pr 输入出发，验证机制、修复与代码改动的正确性、性能和代价。默认用 GEM5 探索，按需迁移 RTL。以 Markdown 交付结论和证据，可选 HTML 图表。
 
 Python 3.11+，核心仅依赖标准库：
 
@@ -16,10 +16,14 @@ python3 -m pip install -e .
 
 ```bash
 xs-paper-flow start --paper papers/my-paper.pdf --title '优化研究' --id my-paper
+xs-paper-flow start --input notes/idea.md --kind idea --id queue-idea
+xs-paper-flow start --input changes.patch --repo ../target-repo --id patch-review
 # RTL 任务加 --target rtl
 ```
 
 标题、ID可推导，目标用 `--goal` 补充；也可 `start --request request.json`。建项只写模板，不构建或仿真。把生成的 `ai_task.md` 交给 agent，统一遵循 [通用流程](prompts/ai_entrypoint.md) 或使用[仓库技能](.agents/skills/xs-paper-flow/SKILL.md)。
+
+`--input` 支持 URL、自由文本和本地 PDF / Markdown / 文本 / patch / diff / JSON；`--kind` 默认 auto，保留 `--paper` 兼容入口。repo / base_ref / head_ref / patch 可补来源上下文。默认同二进制对照；直接修改代码的 PR / Issue 可在实验配置显式使用 `cross_binary`，独立冻结与审计两侧实现，参见[运行说明](docs/usage.md)。
 
 新实验默认从目标仓库远端默认分支获取最新主线，并在实现前冻结实际 commit；不在迭代中偷偷更新基线。
 
@@ -52,11 +56,23 @@ xs-paper-flow report-pack --experiment-dir experiments/my-paper --output-dir rep
 
 [Clean-First PLRU](docs/examples/clean_first_plru.md) 与 [MDP](docs/examples/mdp.md) 是归档案例，按问题查阅；其结构、参数和成绩不作为通用要求。
 
-Feature/history 数据库默认关闭，只有显式 `use_history_db=true` 或 `--with-history-db` 才接入。独立 `history / kb-context` 命令及环境设置见运行说明。历史 Hawkeye 资料保留在 `experiments/hawkeye/`、`docs/hawkeye_mvp/` 和[归档报告](docs/mvp_hawkeye_report.md)。
+Feature/history 数据库默认关闭，只有显式 `use_history_db=true` 或 `--with-history-db` 才接入。独立 `history / kb-context` 命令及环境设置见运行说明。历史实验、基线和报告作为本地归档保存；源码发布只包含通用流程、测试与可移植案例。
+
+## 论文与专利检索
+
+本地只读论文/专利库通过 `env.json` 的 `XS_PAPER_LIBRARY` 或 `--library` 接入。`start` 接收 `idea` 时自动在本地库匹配相关条目并生成 `related_literature.json`，同时在 `ai_task.md` 要求 AI 联网补充最新论文与专利；也可手动运行 `xs-paper-flow related --query "..."`（加 `--online` 才访问外网）。
+
+在本地创建被 Git 忽略的 `env.json`，例如 `{"XS_PAPER_LIBRARY": "local/papers"}`，也可填写多个目录或索引文件组成的列表。共享库的实际位置仅写入此文件；原始资料独立备份并设为只读，检索不会改写它们。配置后无需再传 `--library`：
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m xs_paper_flow related --query "berti prefetch" --limit 5
+```
 
 ## 通用配置
 
 参见 [可移植配置与研究循环](docs/portable_flow.md)。不提交个人环境的节点名、数据路径、预设 commit 或机器配置。
+
+`env.json`、虚拟环境、缓存、数据库、`local/`、`papers/`、`baselines/`、`experiments/`、`reports/` 和 `data/` 均为本地资料，不进入 Git。新建实验仍写入上述实验目录；需要共享证据时单独交付归档，文档案例仅保留去除机器位置后的快照。
 
 ## 测试
 

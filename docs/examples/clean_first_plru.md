@@ -1,6 +1,6 @@
 # Clean-First PLRU：从 GEM5 线索到 RTL 原生收益
 
-本例解释一次迁移如何在首版负收益和高硬件成本后继续收敛。2026-12-09 在 open27 只读核查，未重新运行任何仿真。数字与来源哈希见 [可复算证据快照](clean_first_plru.evidence.json)。本例的五点成绩和正式 CI 验收状态分开记录。
+本例解释一次迁移如何在首版负收益和高硬件成本后继续收敛。2026-12-09 在归档核查环境中只读核查，未重新运行任何仿真。数字与来源哈希见 [可复算证据快照](clean_first_plru.evidence.json)。本例的五点成绩和正式 CI 验收状态分开记录。公开快照中的机器位置已替换为相对归档标识，计数和原件哈希保留；未修改的快照与原始资料独立保存在本地，归档标识不代表原件随源码发布。
 
 ## 来源与证据边界
 
@@ -8,10 +8,10 @@ GEM5 PR `OpenXiangShan/GEM5#1440` 的评估 head 为 `e4d0ec3349f2c32b7008d408ce
 
 RTL 初始父仓库为 `3c75c53c90d86bcff671db46bfe981d3d2845c6f`，XSCache 为 `a041f0750e8aa2a831298977e3fac3fbdde7c93b`。主要只读原件：
 
-- `/nfs/home/wujiabin/work/xs-env/XiangShan-wt-l2-release-l3-clean-first/docs/perf/l2-release-l3-clean-first.md` 及 `.planning/pr1440/`：契约审查、TrueLRU 实现、定向/应用结果与 PR 快照。
-- `/nfs/home/wujiabin/.tmp/xs-l3-soft-clean-first-20261207/{summary.json,final-verification.json,report.md}`：四策略、五切片及微基准对照。
-- `/nfs/home/wujiabin/.tmp/xs-l3-soft-plru-explore-20261208/{diagnosis.md,summary.json,control-audit.json,final-verification.json,sram-audit.json,unit-tests-controlled.log}`：Step 0、三候选消融、终态验收与硬件声明。
-- `/nfs/home/wujiabin/work/xs-env/XiangShan-wt-l3-soft-plru-explore-20261208/`：第二轮代码和 `docs/perf/l3-soft-plru-explore.md`。
+- `local/archive/rtl-cases/worktrees/XiangShan-wt-l2-release-l3-clean-first/docs/perf/l2-release-l3-clean-first.md` 及 `.planning/pr1440/`：契约审查、TrueLRU 实现、定向/应用结果与 PR 快照。
+- `local/archive/rtl-cases/runs/xs-l3-soft-clean-first-20261207/{summary.json,final-verification.json,report.md}`：四策略、五切片及微基准对照。
+- `local/archive/rtl-cases/runs/xs-l3-soft-plru-explore-20261208/{diagnosis.md,summary.json,control-audit.json,final-verification.json,sram-audit.json,unit-tests-controlled.log}`：Step 0、三候选消融、终态验收与硬件声明。
+- `local/archive/rtl-cases/worktrees/XiangShan-wt-l3-soft-plru-explore-20261208/`：第二轮代码和 `docs/perf/l3-soft-plru-explore.md`。
 
 35 组 SPEC 数据中，本次直接验证 17 份日志哈希与两帧 native ROB 分母；另 18 组依据当时的终态汇总及独立验收回执。本机这 18 份同路径文件为早期短日志，与历史终态 SHA256 不同，不能拿来冒充原件。快照逐项标记 `local_raw / historical_receipt`，离线测试只证明保存分母的评分算术正确。历史回执记录第二轮新增 15/15 SPEC、15/15 微基准验收通过，20 组旧控制零重跑；Chisel 16/16 通过。
 
@@ -92,7 +92,7 @@ DRAMsim3 定向微基准展示双面性：64 条冷脏行与 12/20 条干净读�
 
 这两份隔离实验提交的 message 与 diff 确实在 DefaultConfig 启用相应候选用于 0.3c；它们不代表公共默认已变更，也不能代替 CI 已运行或已完成的回执。
 
-用户背景指出 hard 版取得官方 0.3c 正收益、改进版推进官方对照且有 0-cycle 对齐。本次 open27 的 `/nfs/home/cirunner/perf-report` 不存在，其他已检查的本地材料未找到正式成绩和对齐原件。故快照将 official_gain 保持 `null`，`baseline_alignment_verified=false`（本次未验证，非宣称实际不一致），不虚构收益数字、CI 状态或 bit-exact 通过。
+用户背景指出 hard 版取得官方 0.3c 正收益、改进版推进官方对照且有 0-cycle 对齐。本次归档核查环境的 `local/ci/perf-report` 不存在，其他已检查的本地材料未找到正式成绩和对齐原件。故快照将 official_gain 保持 `null`，`baseline_alignment_verified=false`（本次未验证，非宣称实际不一致），不虚构收益数字、CI 状态或 bit-exact 通过。
 
 后续获得原件后，应固定 baseline/候选 source、binary、配置、REF、DRAMsim3、profile/checkpoint、seed、RAM、warmup/ROI 与终止口径，先对每个 Tier 2 baseline 比较全部 native 帧时间戳/计数器多值集合到 **0 cycle、0 指令偏差**。再用完整 0.3c population 和原始权重验证收益及回退分布。新的 [RTL 门禁](../rtl_migration.md) 将此过程落实为可执行校验；本历史五点数据不会被伪装为它的已通过输入。
 
@@ -100,7 +100,7 @@ DRAMsim3 定向微基准展示双面性：64 条冷脏行与 12/20 条干净读�
 
 ## 2026-12-11 后续证据与下一步
 
-本节引用新增的 [followup 分析](../../experiments/rtl-l3-clean-plru-followup-20261211/analysis.json)、[运行身份](../../experiments/rtl-l3-clean-plru-followup-20261211/evidence/runtime-identity.json)及[该任务发现](../../experiments/rtl-l3-clean-plru-followup-20261211/findings.md)，不改写上文12月9日快照的未验证状态。本轮只读这些归档产物，未重跑或重新逐项验收145份raw。
+本节引用独立本地归档中的 followup 分析、运行身份及任务发现（不随源码发布），不改写上文12月9日快照的未验证状态。本轮只读这些归档产物，未重跑或重新逐项验收145份raw。
 
 followup分析记录145/145两帧完整、DiffTest通过；原profile总分+1.109513%，19点改善、10点回退、116点不变，仍有4个程序回退。它同时明示 `different_seeds=145`：这是对应两组CI运行的观测，不能称为同seed受控消融，也不能据此宣称本地/官方baseline已通过0-cycle对齐。
 

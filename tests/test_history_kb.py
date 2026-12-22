@@ -228,7 +228,7 @@ class HistoryKBTests(unittest.TestCase):
         before = cache.read_bytes()
         summary = self.root / 'summary.json'
         summary.write_text('{}')
-        config = dict(production_root='/production', production_host='node030', dashboard_data='/dashboard',
+        config = dict(production_root='/production', production_host='fixture-worker', dashboard_data='/dashboard',
                       paper_db='/paper.sqlite', gem5_repo='/gem5', experiment_summary=str(summary))
         with (patch.object(sources.subprocess, 'run', side_effect=AssertionError('offline SSH')),
                 patch.object(sources, 'archives', return_value=[]), patch.object(sources, 'read_db', return_value={}),

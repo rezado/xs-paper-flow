@@ -73,7 +73,7 @@ class DeepExploreFlowTests(unittest.TestCase):
                 self.assertTrue(json.loads((Path(tmp) / 'cleanup.json').read_text())['applied'])
 
     def test_cleanup_rejects_forbidden_or_out_of_pool_nodes_before_subprocess(self):
-        for node in (*runner.FORBIDDEN_NODES, 'open27'):
+        for node in (*runner.FORBIDDEN_NODES, 'unconfigured-worker'):
             with self.subTest(node=node), patch('subprocess.run') as run:
                 with self.assertRaises(ValueError):
                     reporting.ensure_cleanup(node)

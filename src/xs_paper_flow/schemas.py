@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, is_dataclass
+from dataclasses import MISSING, dataclass, field, fields, is_dataclass
 import math
 from types import UnionType
 from typing import Literal, Union, get_args, get_origin, get_type_hints
@@ -33,6 +33,11 @@ class PaperSpec:
     claims: dict[str, float | None]
     declared_config_changes: list[str]
     agent_auto_accept: Literal[False]
+    input_kind: Literal['paper', 'idea', 'issue', 'pr'] = 'paper'
+    source_ref: dict[str, str] = field(default_factory=dict)
+    problem_statement: str = ''
+    acceptance_criteria: list[str] = field(default_factory=list)
+    code_changes: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,7 @@ class ImplManifest:
     hardware_bits: dict[str, int | None]
     tests: dict[str, str]
     agent_auto_accept: Literal[False]
+    comparison_mode: Literal['same_binary', 'cross_binary'] = 'same_binary'
 
 
 @dataclass(frozen=True)
@@ -108,6 +114,7 @@ class EvalLedger:
     launches: list[str]
     summary: dict[str, float | None]
     agent_auto_accept: Literal[False]
+    comparison_mode: Literal['same_binary', 'cross_binary'] = 'same_binary'
 
 
 @dataclass(frozen=True)
@@ -139,6 +146,7 @@ class AuditVerdict:
     evidence: list[str]
     errors: list[str]
     agent_auto_accept: Literal[False]
+    comparison_mode: Literal['same_binary', 'cross_binary'] = 'same_binary'
 
 
 @dataclass(frozen=True)
@@ -191,6 +199,9 @@ class RtlPlan:
     max_state_bits: int
     max_rounds: int
     agent_auto_accept: Literal[False]
+    comparison_mode: Literal['same_binary', 'cross_binary'] = 'same_binary'
+    input_kind: Literal['paper', 'idea', 'issue', 'pr'] = 'paper'
+    source_ref: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -278,9 +289,10 @@ def validate_type(value, kind, location='$'):
     elif is_dataclass(kind):
         if isinstance(value, dict):
             hints = get_type_hints(kind)
-            if set(value) == set(hints):
-                for key, field_type in hints.items():
-                    validate_type(value[key], field_type, f'{location}.{key}')
+            required = {f.name for f in fields(kind) if f.default is MISSING and f.default_factory is MISSING}
+            if required <= value.keys() <= hints.keys():
+                for key, item in value.items():
+                    validate_type(item, hints[key], f'{location}.{key}')
                 return
     elif origin is list:
         if isinstance(value, list):
@@ -338,7 +350,8 @@ def json_schema(kind):
     if is_dataclass(kind):
         hints = get_type_hints(kind)
         return {'type': 'object', 'properties': {k: json_schema(v) for k, v in hints.items()},
-                'required': list(hints), 'additionalProperties': False}
+                'required': [f.name for f in fields(kind) if f.default is MISSING and f.default_factory is MISSING],
+                'additionalProperties': False}
     if origin is list:
         return {'type': 'array', 'items': json_schema(args[0])}
     if origin is dict:

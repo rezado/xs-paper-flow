@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import auditor, diagnostics, runner, profile
+from . import auditor, diagnostics, mechanism, runner, profile
 from .common import FAST_EVAL, ROOT, RUNTIME, check_population, load, save
 
 
@@ -46,12 +46,16 @@ def _unexplained_winner(contributions, speedup_floor=.05, log_floor=.002):
     return max_speedup >= speedup_floor or pos_log >= log_floor
 
 
-def decision(tier, estimate, stress_gains, contributions, policy=None):
-    policy = policy or profile.DEFAULT_SCREEN
+def decision(tier, estimate, stress_gains, contributions, policy=None, route_rows=None):
     """Fractions, not percent points; separates candidate rejection from route abandonment."""
+    policy = policy or profile.DEFAULT_SCREEN
     if estimate is None:
         raise ValueError('Missing complete benchmark estimate for this tier')
-    winner_signal = _unexplained_winner(contributions, policy['winner_gain'], policy['winner_contribution'])
+    observed = contributions if route_rows is None else route_rows
+    gains, losses = mechanism.split([p for p in observed if p.get('speedup') is not None])
+    winner_signal = (bool(gains and losses) or
+                     _unexplained_winner(contributions, policy['winner_gain'], policy['winner_contribution']) or
+                     _unexplained_winner(observed, policy['winner_gain'], policy['winner_contribution']))
     if tier == 1:
         stop = estimate < policy['tier1_loss'] and not any(gain > 0 for gain in stress_gains)
         route_status = (
@@ -93,7 +97,7 @@ def fast_eval(args, receipt):
 
 
 def funnel(spec, dataset_path, baseline_path, baseline_impl_path, candidate_path, impl_path, output,
-           nodes=runner.NODES, jobs=runner.MAX_POOL_JOBS):
+           nodes=runner.NODES, jobs=runner.MAX_POOL_JOBS, expected_ini_diff=None):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     dataset, baseline = load(dataset_path), load(baseline_path)
@@ -116,7 +120,8 @@ def funnel(spec, dataset_path, baseline_path, baseline_impl_path, candidate_path
         metrics, contributions, ratios = diagnostics.score(dataset, baseline, scoped)
         scoped['summary'] = metrics
         verdict = auditor.audit(baseline, scoped, dataset, names,
-                                spec['declared_config_changes'], baseline_impl, impl)
+                                spec['declared_config_changes'], baseline_impl, impl,
+                                expected_ini_diff=expected_ini_diff)
         save(output / f'tier{tier}_audit.json', verdict)
         if not verdict['passed']:
             raise ValueError('Formal tier rejected by independent audit: ' + str(verdict['errors']))
@@ -127,7 +132,13 @@ def funnel(spec, dataset_path, baseline_path, baseline_impl_path, candidate_path
         stress = [(controls[n]['cycles'] / controls[n]['instructions']) /
                   (measured[n]['cycles'] / measured[n]['instructions']) - 1
                   for n in spec['stress_points'] if n in measured]
-        choice = decision(tier, metrics['delta_spec06'], stress, contributions, profile.screening(dataset))
+        # Extra Gate1 pairs protect the research route only. Tier estimates,
+        # stress tests, cancellation and promotion use the audited tier above.
+        route_rows = diagnostics.score(dataset, baseline, candidate)[1]
+        choice = decision(tier, metrics['delta_spec06'], stress, contributions,
+                          profile.screening(dataset), route_rows)
+        choice['extra_winners'] = [r['id'] for r in route_rows
+                                   if r['id'] not in measured and r['speedup'] >= mechanism.FLOOR]
         result = dict(tier=tier, covered_points=len(measured), scope='full_population' if tier == 3 else 'subset_estimate',
              metrics=metrics, benchmark_ratios=ratios, contributions=contributions, stress_gains=stress,
              decision=choice, unique_gem5_jobs=len(candidate['launches']),

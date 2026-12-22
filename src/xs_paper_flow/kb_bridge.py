@@ -79,6 +79,7 @@ def _context(query, subsystem, files, db_path, limit, vector=None):
                     'allow_prune 仅供人工复核，不授权 Agent 自动采纳或剪枝。'],
                     baseline_run_id=revival['current_context']['run_id'],
                     baseline_scope='Latest eligible KB baseline; verify against the experiment baseline',
+                    revisit_observations=revival['revisit_observations'],
                     protected_features=[r for r in guards if not r['allow_prune']],
                     revival_assessments=guards), agent_auto_accept=False)
     except (OSError, sqlite3.Error, ValueError) as exc:

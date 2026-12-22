@@ -387,10 +387,12 @@ class ContextEngine:
         definitions = dict(headroom_growth='max(敏感程序加权正空间增长/20百分点, 加权当前残留空间/30%)，截断到0..1',
             bottleneck_shift='可用项均值：敏感程序加权正分数跃迁/15%、1-exp(-相关干净实现数/8)',
             context_drift='模块权重加权可用距离：abs(log(分数比))/0.20、abs(空间差)/20、1-exp(-变更数/8)',
-            mechanism_bonus='LOCAL_EFFECT_ONLY=1；UNKNOWN及其他状态=0.5；仅同基线FRESH且NO_LOCAL_EFFECT时总分减半',
+            mechanism_bonus='LOCAL_EFFECT_ONLY=1，其他状态=0.5。同基线 FRESH、无显著赢家且 NO_LOCAL_EFFECT 时总分减半',
             interaction_bonus='相关基线与程序上的已验证UNMASKS/SYNERGY=1，候选=0.5；未观测则不进入分母')
         score = sum(signal_weights[k]*v for k, v in signals.items() if v is not None)/sum(signal_weights[k] for k, v in signals.items() if v is not None)
-        if same_baseline and status == 'FRESH' and observation['local_effect_status'] == 'NO_LOCAL_EFFECT':
+        divergent = base.get('divergent_workloads', {})
+        has_winner = any(v > 0 for v in divergent.values())
+        if same_baseline and status == 'FRESH' and not has_winner and observation['local_effect_status'] == 'NO_LOCAL_EFFECT':
             score *= .5
         history_delta = self.transitions.get(observation['transition_id'], {}).get('delta_spec06_pct')
         historical_zero = history_delta is not None and abs(history_delta) < .05
@@ -398,8 +400,17 @@ class ContextEngine:
         mechanism = ('UNKNOWN' if observation['activation_status'] == 'UNKNOWN' and observation['local_effect_status'] == 'UNKNOWN'
                      else label if label in ('LOCAL_EFFECT_ONLY', 'NO_LOCAL_EFFECT', 'NOT_ACTIVATED') else
                      observation['local_effect_status'] if observation['local_effect_status'] != 'UNKNOWN' else observation['activation_status'])
-        prune = (status == 'FRESH' and mechanism == 'NO_LOCAL_EFFECT' and observation['activation_status'] == 'VERIFIED' and
-                 not historical_zero and not subset and observation['global_effect_status'] != 'INCONCLUSIVE')
+        prune = (same_baseline and status == 'FRESH' and not has_winner and mechanism == 'NO_LOCAL_EFFECT'
+                 and observation['activation_status'] == 'VERIFIED' and not historical_zero and not subset
+                 and observation['global_effect_status'] == 'NEGATIVE')
+        revisit = []
+        if history_delta is not None and history_delta < .05:
+            if has_winner:
+                revisit.append('local_winner')
+            if not same_baseline:
+                revisit.append('different_baseline')
+            if observation['local_effect_status'] in ('VERIFIED', 'MIXED'):
+                revisit.append('local_effect_or_interference')
         reasons = []
         if headroom_signal is not None and headroom_signal > .2:
             reasons.append('敏感程序仍有理想空间或空间扩大，值得定向复测')
@@ -415,8 +426,8 @@ class ContextEngine:
             reasons.append('仅有跨平台历史线索，需验证实现与计数口径')
         if label == 'LOCAL_EFFECT_ONLY':
             reasons.append('历史已验证局部效果，综合收益可能受其他瓶颈遮蔽')
-        if base.get('divergent_workloads'):
-            reasons.append('历史单程序显著分化，综合接近零不代表无影响')
+        if has_winner:
+            reasons.append('历史存在单程序赢家，需对照退化哨兵检查次生干扰')
         if mechanism == 'UNKNOWN':
             reasons.append('机制计数证据未知，不能以历史近零收益剪枝')
         shrink = mean(gap_changes.values())
@@ -435,10 +446,11 @@ class ContextEngine:
             target_sensitive_headroom={b: target['ideal_headroom'][b] for b in sensitive if b in target['ideal_headroom']},
             related_feature_ids=[v['feature_id'] for v in related], dataset_changed=dataset_changed,
             revival_score=score, revival_tier=tier, historical_near_zero=historical_zero,
+            revisit_reasons=revisit, divergent_workloads_pct=divergent,
             signal_breakdown={k: dict(value=v, weight=signal_weights[k], normalization=definitions[k]) for k, v in signals.items()},
             missing_signals=[k for k, v in signals.items() if v is None], trigger_reasons=reasons,
             allow_prune=prune, pruning_guard_reason='同基线已激活且无局部效果，可人工复核剪枝' if prune else
-                '保留候选：漂移、未知机制、历史近零或子集证据均不能证明目标基线无效。',
+                '保留候选，复核历史赢家、基线、激活与局部效果。',
             recommended_experiment=self.experiment(feature, observation, target, sensitive))
 
     def assess(self, concept=None, feature=None, baseline_run=None, platform='GEM5', config=None):
@@ -487,16 +499,28 @@ class ContextEngine:
         target = self.target(baseline_run, platform, config)
         ids = {self.mapping[fid]['concept_id'] for fid, v in self.features.items() if v['granularity'] in f.CLEAN and
                (not subsystem or subsystem in v['subsystems'])}
-        candidates = []
+        candidates, revisit = [], []
         for cid in sorted(ids):
             result = self.assess(concept=cid, baseline_run=target['run_id'])
             a = result['assessment']
+            # A different configuration can hide a regressed observation in the
+            # representative ranking. Keep its actual transition and witnesses.
+            for item in result['observation_assessments']:
+                if item['revisit_reasons']:
+                    transition = self.transitions[item['transition_id']]
+                    revisit.append(dict(title=self.features[item['feature_id']]['title'],
+                        base_run_id=transition['base_run_id'], delta_spec06_pct=transition['delta_spec06_pct'],
+                        **{k: item[k] for k in ('concept_id', 'feature_id', 'transition_id',
+                           'performance_status', 'revisit_reasons', 'divergent_workloads_pct')}))
             if a['revival_tier'] == 'SATURATED_WARNING' and not include_saturated:
                 continue
             candidates.append(dict(feature_concept=result['feature_concept'], **a,
                 recommended_experiment=result['recommended_experiment']))
         candidates.sort(key=lambda v: (-v['revival_score'], v['concept_id']))
+        revisit.sort(key=lambda v: ('local_winner' not in v['revisit_reasons'],
+                                    v['performance_status'] != 'NEGATIVE', v['transition_id']))
         return dict(schema_version=CONTEXT_VERSION, current_context=target,
+            revisit_observations=revisit[:limit],
             total_candidates=len(candidates), candidates=candidates[:limit] if limit is not None else candidates,
             scoring_notes='实测可用信号归一化加权；未知机制中性，未观测交互不扣分。优先级不是预测收益。')
 

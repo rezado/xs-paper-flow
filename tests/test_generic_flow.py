@@ -506,6 +506,7 @@ class KnowledgeBridgeTests(unittest.TestCase):
             self.assertIn('transfer_status', item['context_assessment'])
             self.assertIn('performance_status', item['context_assessment'])
         self.assertTrue(result['pruning_guard']['protected_features'])
+        self.assertTrue(result['pruning_guard']['revisit_observations'])
         self.assertIn('旧基线近零', result['pruning_guard']['rules'][0])
         self.assertTrue(result['recommended_targets']['core_sensitive'])
         self.assertLess(len(json.dumps(result)), 60000)

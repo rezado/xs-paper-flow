@@ -5,6 +5,6 @@ description: 在 xs-paper-flow 中探索论文机制对香山的净性能收益�
 
 # xs-paper-flow
 
-阅读 [通用入口](../../../prompts/ai_entrypoint.md)，自主选择最有希望取得净收益的实现与验证路径，优先交付 Markdown。已有实验先复用规格与原件；分析写入现有产物，不另建重复流程或报告。
+阅读 [自主探索 Prompt](../../../prompts/ai_entrypoint.md)，先用共享数据库检索历史，再做瓶颈定位、论文核心机制解构、可证伪实验、根因诊断与演进。每个阶段通过 `scripts/xpf` 即时记录，默认共享目录 `/nfs/home/share/xs-paper-flow`。
 
-仅在需要具体命令/字段时读 [运行说明](../../../docs/usage.md)；实施 RTL 时读 [RTL 指南](../../../docs/rtl_migration.md)。依目标机制选择指标、验证与成本预算，不把历史案例的结构、参数或成绩作为通用要求。
+命令和数据字段见 [README](../../../README.md)，案例证据见 [案例提炼](../../../docs/cases.md)。构建、仿真和 CI 使用目标仓库已有工具。保护现有修改、复用运行与原件、遵守预算；临时文件用 `~/.tmp`，禁止在 node033/node035 仿真。每次交付只维护一份结论，不自动采纳优化。

@@ -17,6 +17,7 @@ local/
 /baselines/
 /experiments/
 /reports/
+/docs/examples/
 *.log
 *.tmp
 *.new

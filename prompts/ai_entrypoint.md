@@ -5,19 +5,28 @@
 ## 先复用记忆，再提出问题
 
 1. 检查 `git status --short --branch`、`git worktree list --porcelain`、当前任务与运行中控制器，保护未提交修改。需要隔离时建立普通命名的分支/worktree。临时文件一律用 `~/.tmp`。禁止在 node033、node035 仿真；外部执行遵从目标仓库已有资源准入工具。
-2. 执行 `xpf query "目标模块/瓶颈/机制"`，再分别搜索关联论文、相近负结果、代表 workload 和当前基线 revision。用 `xpf show runs <id>` / `xpf show iterations <id>` 查看 `artifact_path`、`log_path` 和证据中的原件绝对路径。先读证据和适用条件，过期基线与不同配置的成绩只作线索。共享路径默认 `/nfs/home/share/xs-paper-flow`；生成任务书时优先使用其绑定的实际数据库。历史库只保存结构化摘要，原始仿真日志/CSV 留在原处。
-3. 若任务书已经给出 run id，直接 `xpf show runs <run>` 并继续更新。尚未立项时用 `xpf start --id <run> --title "研究问题" --goal "目标与预算" --worktree <绝对路径>` 立即立项；记下返回的 id 和任务书。当前目标、已知约束和待查事实写在这份任务中，不再维护多套重复计划。
+2. 首次检索及接续前核对 `hostname -s`、任务绑定的数据库、worktree 可见性与提交。`open27` 曾无法访问 `/nfs/home/share/perf-explore`，在合规计算节点复核。本工具默认账本是 `/nfs/home/share/xs-paper-flow`。读取免目录锁，写入需目录写权限。跨节点 SQLite 锁不可靠时，在写入暂停且无待恢复日志时制作一致快照，核验后在 `~/.tmp` 下同时指定 `--home` 和 `--db`，只做查询。
+3. 已有任务用 `xpf show runs <id>`、`xpf show papers <id>` 按 ID 接续。查历史用 `xpf query FDIP` 等短关键词，分别查机制、负结果、workload 和基线。用 `show` 核实原件、归档路径及适用范围。当前字段变更后旧长句可能查不到，不能据此判断没有实验。
+4. 已有论文先 `paper` 再 `start --paper-id <id>`。从瓶颈入手先 `xpf start --id <run> --title "研究问题" --goal "目标与预算" --worktree <绝对路径>`，诊断后 `paper`，再 `xpf update run <run> --data '{"paper_id":"返回的ID"}'`。任务书中保留目标、约束与待查事实。
+
+## 评估与执行协议
+
+探索评估、方案排序和最终结论统一采用完整 `0.3cov`（每组 145/145 点、官方权重和计分器）。优先目标仓库 CI，核对构建和分布式执行节点均排除 `node033`、`node035`。若 CI 无法排除或本地分支尚未推送，允许在合规节点用仓库官方 runner + 官方计分器完成全部 145 点，标注非 CI、原因和 `evidence.ci_run: null`，归档命令、清单、权重和原件。`1.0cov` 必须走目标仓库 CI，节点不合规就阻塞。子集只用于快速调试、`OFF == CLEAN` 与机制激活检查，不据此排名或宣称全套收益。
+
+- **GEM5**　先用目标仓库的 KMHv3 构建和一个匹配的 checkpoint 做定向核对。固定 seed、NEMU REF、restorer、配置与输入。例：固定种子的驱动在执行 `configs/example/kmhv3.py` 前调用 `_m5.core.seedRandom(1)`，传入 `--generic-rv-cpt`、`--enable-difftest`、`--difftest-ref-so` 及匹配的内存配置。`--warmup-insts-no-switch=2000000 --maxinsts=6000000` 表示 2M 预热和约 4M ROI。核验退出码 0、末次退出原因为 `a thread reached the max instruction count`、NEMU 已实际开启且 DiffTest 0 mismatch，无 panic/fatal/断言。启动日志或 GOOD TRAP 均不能替代终态。`stats.txt` 必须有两个完整统计段，核对两段 `system.cpu.committedInsts`，只用第二段计量，分析预热状态延续。
+- **等价与生效**　同点跑原版 CLEAN、候选关 OFF 和开 ON，两段都要求 OFF 与 CLEAN 指令、周期及共同模拟统计零漂移，记录排除的 `host*` 和新增观测项。OFF/ON 共用二进制。按 `config.ini` 核对前置条件，例如 IP-CaT 三组均需 `--enable-fdip`，逐片对照 `instPrefetchFills` 与 `npipApplied`，OFF 动作为零，ON 压力点必须有实际动作。
+- **RTL**　走目标 RTL runner 和终态协议，核对 REF、DiffTest、接口、一致性与恢复。对 `simulator_err.txt` 双段计数确认清零边界后取计量段，独立核对实际窗口。
 
 ## 瓶颈先行与上界意识（Bottleneck-First）
 
-先回答“哪个动作在什么 workload 的关键路径上损失了周期”，再选择论文。冻结 source/binary/config、REF、checkpoint/profile、seed、warmup/ROI、终态定义、点集和权重，给出有代表性的基线画像。
+先回答“哪个动作在什么 workload 的关键路径上损失了周期”，再决定验证哪项机制。冻结 source/binary/config、REF、checkpoint/profile、seed、warmup/ROI、终态定义、点集和权重，给出有代表性的基线画像。
 
 - 从加权 CPI、TEA 退休端等待、DIP 分派端压力找主要残余；同时看重点 workload、正反例 checkpoint 和热点 PC。核对计数器来源、归一化分母、warmup carry-in 和重叠集合，TEA 位并集不能把重叠项相加。统计相关不等于可回收周期。
 - 沿实际源码画出输入→训练→查找→决策→应用→反馈/恢复的路径，找当前基线已有能力与真实空缺。观测到的大量事件，可能根本不在关键路径。
 - 不确定空间时先做最小只读探针、定向反例或条件 Oracle：明确移除了哪个限制、保留了哪些真实时序，以及是否有不可实现真值。上界很小就缩小目标、转向或止损；上界大而候选弱就查覆盖、时机与成本。不得把条件模型说成所有实现的数学上界。
 - 每轮只选择能改变决定的少量代表点，覆盖最大正贡献、最大负贡献及机制压力点；通过后扩大冻结范围，并预留不参与调参的 holdout。不能用挑出的赢家宣称总体收益。
 
-把画像、空间判断与关键路径假设写入当前 run：
+把画像、空间判断与关键路径假设写入当前 run。运行用 `provenance`，迭代用 `evidence`。`show` 的 `metrics_json` 是字符串，须解码合并后整体提交 `metrics`。
 
 ```bash
 xpf update run <run> --data @/绝对路径/diagnosis.json
@@ -109,7 +118,7 @@ xpf update iteration <iteration> --data @/绝对路径/result.json
   "lessons": "适用条件、失败坑点、下一分支及止损判据",
   "metrics": {
     "gain": 0.012, "worst_gain": -0.008,
-    "scope": "subset:已冻结的点集", "unit": "ratio",
+    "scope": "0.3cov", "unit": "ratio",
     "workload_gains": {"代表正例": 0.03, "代表反例": -0.008},
     "identity": {"baseline": "revision/receipt", "candidate": "revision/receipt", "seed": 1, "window": "实际ROI"},
     "cost": {"state_bits": 0, "physical_ppa": null}
@@ -119,6 +128,10 @@ xpf update iteration <iteration> --data @/绝对路径/result.json
 }
 ```
 
-扩大到冻结全范围后独立复算，保留护栏、全部负结果与 holdout；子集不得外推。GEM5 的窗口与点数不机械套给 RTL。RTL 先核对真实接口、一致性、恢复与成本，按目标仓库要求对齐官方基线并提交正式 CI 原件。没有验收原件就保持待核验，不能自动启用默认配置。
+调参前冻结 holdout。完整计分后独立复算，列出程序与切片胜负平、最差程序与切片、按正贡献剔除 Top-1 / Top-3 后的收益和分母。若收益反转或留出崩塌，先查原因。至少各选一例正、负样本串起动作、计数、关键等待与周期。GEM5 的窗口与点数不机械套给 RTL。RTL 先核对真实接口、一致性、恢复与成本，按目标仓库要求对齐官方基线并提交正式 CI 原件。没有验收原件就保持待核验，不能自动启用默认配置。
 
-结束时更新 run 状态、结论、经验和最终产物路径，并检查 `xpf query "关键失败/成功机制"` 能查到。交付一份 Markdown，说明改了什么、相对哪个对照、在哪些范围提升/回退、证据与成本边界、是否值得下一步。只维护这一份结论与数据库记录。
+结束时更新 run 状态、结论、经验和最终产物路径，并检查 `xpf query <短关键词>` 能查到。最终报告必须用中文撰写，保留英文性能计数器、stat、事件、状态、寄存器与配置原名。使用 `[实测证实]`、`[源码证实]`、`[估算/待验证]`、`[推断/待验证]` 区分证据。Markdown 必须严格遵循 `docs/report_standard.md`（结论先行 + 4 段主体结构 + 论文与香山适配对照表 + 硬件代价与 PPA 风险 + 正负样本因果归因 + 证据分级标签）。按分级保留语雀原生 Mermaid 机制 / 实验流程 `flowchart`、代表程序、切片贡献和消融对比 `xychart-beta`，逐图绘制 `y=0` 线并渲染 SVG 确认标签无重叠（A 级 ≥ 3 张图，B 级 ≥ 2 张图）。
+
+第二章须调用 `xpf plot-spec`，从同一份精确 JSON 生成用户 Excel 模板同款高清 PNG、带公式和原生双向数据条的 XLSX、语雀 Lake 着色表格（`--out-lake-html`）与四列 Markdown 单表（`--out-md`）。A1:D1 合并灰底 `#D1D1D1`，两行浅蓝表头 `#D9EAF7`，三行明黄汇总 `#FFFF00`，灰色虚线零轴左红 `#FF555A` 右绿 `#92D050`。IPC 与分数/GHz 分别标注，子集只列实测范围。**禁止把 SPEC06 29 子项按 INT、FP 拆成两张竖向 `xychart-beta` 柱状图**，子集同样只用单表。正文保留唯一一对 `<!-- SPEC06_EXCEL_TABLE_START -->` 和 `<!-- SPEC06_EXCEL_TABLE_END -->`，在锚点外附 PNG、XLSX、Lake HTML 索引。
+
+在速览或第四章附工程溯源表，链接基线与最终版的 CI、仓库分支、PR 和 Commit。未推远端或无 CI 时据实标注并附归档路径。禁止编造链接或把整理版当实测版。交付前逐项通过发布前自检清单，未经授权不发布到语雀。只维护这一份结论与数据库记录。

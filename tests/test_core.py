@@ -4,9 +4,11 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
@@ -20,6 +22,7 @@ SCRATCH.mkdir(parents=True, exist_ok=True)
 
 class CoreTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, XS_PAPER_FLOW_DB=''))
         self.tmp = tempfile.TemporaryDirectory(dir=SCRATCH)
         self.root = Path(self.tmp.name)
         self.home = self.root / 'shared'
@@ -99,12 +102,69 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(result['journal_mode'], 'delete')
 
     def test_lock_timeout_does_not_steal(self):
-        self.store.stats()
+        self.cli('init')
         self.store.lock.mkdir()
         (self.store.lock / 'owner.json').write_text('{"pid":12345}')
         with self.assertRaises(TimeoutError):
-            Store(self.home, timeout=.05).stats()
+            Store(self.home, timeout=.05).put('runs', dict(id='blocked', title='blocked'))
+        self.assertEqual(self.store.stats()['counts']['runs'], 0)
         self.assertTrue(self.store.lock.exists())
+
+    def test_readers_never_initialize_lock_or_change_permissions(self):
+        for args in [('stats',), ('query', 'name'), ('show', 'runs', 'r'), ('list', 'runs'), ('verify',)]:
+            self.assertIn('Ledger not found', self.cli(*args, success=False).stderr)
+        self.assertFalse(self.home.exists())
+        self.store.put('runs', dict(id='r', title='name'))
+        db = self.store.path
+        db.chmod(0o440)
+        self.home.chmod(0o550)
+        try:
+            with self.store.connect(readonly=True) as conn:
+                self.assertTrue(conn.in_transaction)
+                self.assertFalse(self.store.lock.exists())
+                with self.assertRaises(sqlite3.OperationalError):
+                    conn.execute("DELETE FROM runs")
+            self.assertEqual(self.cli('stats')['counts']['runs'], 1)
+            self.assertTrue(self.cli('query', 'name')['runs'])
+            self.assertEqual(self.cli('show', 'runs', 'r'), self.cli('list', 'runs')[0])
+            self.assertTrue(self.cli('verify', '--full')['passed'])
+            self.assertEqual(db.stat().st_mode & 0o777, 0o440)
+            self.assertEqual(list(self.home.iterdir()), [db])
+        finally:
+            self.home.chmod(0o770)
+
+    def test_paper_sources_and_resume_by_id(self):
+        a, b = self.root/'a.pdf', self.root/'b.pdf'
+        a.write_bytes(b'%PDF-1.4\nfixture')
+        b.write_bytes(a.read_bytes())
+        first = self.cli('paper', '--title', 'P', '--path', a, '--id', 'paper-a')
+        legacy = json.loads(first['metadata_json'])
+        legacy.pop('source_paths')
+        self.cli('update', 'paper', 'paper-a', '--data', json.dumps({'metadata': legacy}))
+        for _ in range(2):
+            second = self.cli('paper', '--title', 'P', '--path', b, '--data', '{"metadata":{"venue":"ISCA"}}')
+        data = json.loads(second['metadata_json'])
+        self.assertEqual(data['source_paths'], [str(a), str(b)])
+        self.assertEqual(data['source_path'], str(b))
+        self.assertEqual(data['venue'], 'ISCA')
+        self.assertEqual(self.cli('stats')['counts']['papers'], 1)
+        run = self.cli('start', '--id', 'r', '--paper-id', 'paper-a', '--title', 'P',
+                       '--goal', 'debug', '--bottleneck', 'long obsolete phrase')
+        task = Path(run['task']).read_text()
+        self.assertIn('xpf show runs r\nxpf show papers paper-a', task)
+        self.assertNotIn('query ' + "'long obsolete phrase'", task)
+        self.assertIn('report_standard.md', task)
+        self.cli('update', 'run', 'r', '--data', '{"bottleneck":"访存等待","provenance":{"seed":1}}')
+        miss = subprocess.run([ROOT/'scripts/xpf', '--home', self.home, 'query', 'long obsolete phrase'],
+                              text=True, capture_output=True, check=True)
+        self.assertFalse(any(json.loads(miss.stdout).values()))
+        self.assertIn('show runs', miss.stderr)
+        self.assertTrue(self.cli('query', '访存')['runs'])
+        for key in ['evidence', 'created_at', 'updated_at']:
+            err = self.cli('update', 'run', 'r', '--data', json.dumps({key:{}}), success=False)
+            self.assertIn('provenance', err.stderr)
+            self.assertIn(key, err.stderr)
+
 
     def fixture(self):
         source = self.root / 'legacy'
@@ -268,7 +328,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(result['database'], str(override))
         # --home in cli() overrides the environment's home, while explicit --db wins too.
         explicit = self.root / 'explicit.sqlite3'
-        result = subprocess.run([str(ROOT / 'scripts/xpf'), '--home', str(self.home), '--db', str(explicit), 'stats'],
+        result = subprocess.run([str(ROOT / 'scripts/xpf'), '--home', str(self.home), '--db', str(explicit), 'init'],
                                 env=env, capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(result.stdout)['database'], str(explicit))
 
@@ -288,6 +348,39 @@ class CoreTests(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.communicate()
+
+    def test_dashboard_paging_and_paper_filter_on_readonly_ledger(self):
+        with self.store.connect() as conn:
+            self.store.put('papers', dict(id='p', title='paper'), conn)
+            for n in range(101):
+                self.store.put('runs', dict(id=f'R{n:03}', title=str(n), paper_id='p' if n < 2 else None), conn)
+        self.home.chmod(0o550)
+        try:
+            with self.http() as url:
+                def fetch(path):
+                    with urlopen(url + '/api/' + path, timeout=5) as response:
+                        return json.load(response)
+                first = fetch('snapshot')
+                self.assertEqual((first['run_total'], len(first['runs'])), (101, 100))
+                with urlopen(url + '/api/runs', timeout=5) as response:
+                    self.assertEqual(response.headers['X-Total-Count'], '101')
+                    self.assertEqual(len(json.load(response)), 100)
+                with urlopen(url + '/api/runs?status=blocked', timeout=5) as response:
+                    self.assertEqual(response.headers['X-Total-Count'], '0')
+                    self.assertEqual(json.load(response), [])
+                last = fetch('snapshot?offset=100')
+                self.assertEqual(last['runs'][0]['id'], 'R000')
+                self.assertEqual(fetch('runs?offset=100')[0]['id'], 'R000')
+                filtered = fetch('snapshot?limit=1&offset=1&paper=p')
+                self.assertEqual((filtered['run_total'], filtered['counts']['runs']), (2, 101))
+                self.assertEqual(filtered['runs'][0]['id'], 'R000')
+                self.assertEqual(fetch('snapshot?run=R000')['selected_run']['id'], 'R000')
+                for key in ('offset=-1', 'limit=1001', 'limit=0'):
+                    with self.assertRaises(HTTPError) as error:
+                        fetch('snapshot?' + key)
+                    self.assertEqual(error.exception.code, 400)
+        finally:
+            self.home.chmod(0o770)
 
     def test_real_http_live_create_update_lineage_paper_and_errors(self):
         def fetch(url):

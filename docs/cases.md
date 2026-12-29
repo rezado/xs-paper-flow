@@ -2,6 +2,17 @@
 
 本次只读提炼历史实验，没有重跑微架构仿真。真实论文及摘要/索引复制到共享 `papers/` 并校验 SHA256；实验仅以结构化摘要入库，原文、JSON、日志及旧实现保留原处，通过 `xpf query` 查找 `artifact_path` / `log_path`。人工核对的摘要见 [history.json](history.json)。下面数字属于相应历史范围，不能用来宣称本次重新验收或直接启用 RTL。
 
+旧路径在其他节点不可见时，先查 `provenance_json` / `evidence_json` 中的 `archive_path` 与 `source`。例如 `case-prefetch-squeeze` 可回读 `/nfs/home/share/perf-explore/references/prefetch_discovery_playbook.md`。跨节点索引 `/nfs/home/share/perf-explore/references/board-20261228/sources.tsv` 保存原主机、原路径与 SHA-256。下表路径相对于该索引所在目录。
+
+| 归档报告 | 可复用教训 |
+|---|---|
+| `open27/perf-explore-e2e-trial/final_report.md` | 原件 `/nfs/home/wujiabin/work/reports/perf-explore-e2e-trial/final_report.md`。四点 IP-CaT 试跑用于验证激活与等价，完整评估见同目录 `ipcat_exploration_report.md`。 |
+| `node030/codex-perf-explore-3papers-20261224/final_report.md` | Alecto、CLIP、iTP 的六点诊断只验证局部现象，核对从触发到真实应用的计数。 |
+| `node030/codex-nonprefetch-explore-20261225/final_report.md`、`node030/codex-nonprefetch-03cov-20261225/final_report.md` | Constable 从 14 点 +0.9470% 反转至 4 点留出 −13.0108%。与 EntropyIndex 一起按完整 145 点独立复验，检查去 Top-1、Top-3 后的稳定性。 |
+| `node030/codex-prefetch-rtl-agent-20261225/final_report.md` | 区分 RTL Prefetch 正式 CI 与本地定向验证，种子不匹配时限制因果结论。 |
+
+## 早期案例
+
 | 案例与已读原件 | 真实思考路径 | 转成通用方法 |
 |---|---|---|
 | `/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_discovery_playbook.md` | 17 引擎论文移植仅约 +0.290%；TEA 访存并集与热点轨迹发现规则流过远、大跨步训练被过滤、指针邻行污染、L2 冗余。保留原生栈，改距离/训练/单口查重/CDP 单行；报告 s25 的 145 点收益 +2.557%。 | 先找真实残余；解构核心诊断思想；复用已有能力；少发请求可以让有用请求更及时。检查各层提示与资源交互，不能只追预取准确率。 |

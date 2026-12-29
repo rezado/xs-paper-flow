@@ -10,13 +10,15 @@
 <p><label>按论文查看探索 <select id="paperFilter" aria-label="论文筛选"><option value="">全部论文（含未关联）</option></select></label></p>
 <section id="runSummary" hidden></section>
 <section id="searchSection" hidden><h2>检索结果</h2><div id="searchResults"></div></section>
-<div class="grid"><section><h2>探索会话 <small>最近 100 条</small></h2><div id="runs"></div></section><section><h2>迭代谱系 <small id="selected">最近 100 轮；选择会话查看完整谱系</small></h2><div id="lineage"></div></section></div>
+<div class="grid"><section><h2>探索会话 <small id="runRange"></small></h2>
+<button id="prevRuns" disabled>上一页</button> <button id="nextRuns" disabled>下一页</button>
+<div id="runs"></div></section><section><h2>迭代谱系 <small id="selected">最近 100 轮；选择会话查看完整谱系</small></h2><div id="lineage"></div></section></div>
 <section><h2>论文库 <small>最近 100 篇；完整库可检索或通过 API 分页</small></h2><div id="papers"></div></section>
 <section id="details" hidden><h2>记录原文 <button id="close">关闭</button></h2><pre id="detail"></pre></section>
 <footer><small>状态、收益、证据范围和资源成本分开判断。记录详情含指标口径、worktree、产物和日志绝对路径。</small></footer>
 <script>
 'use strict';
-let selectedRun='', selectedPaper='', selectedDetail=null, busy=false, pending=false;
+let runOffset=0, selectedRun='', selectedPaper='', selectedDetail=null, busy=false, pending=false;
 const $=id=>document.getElementById(id);
 const clip=(value,length=160)=>String(value||'—').slice(0,length)+(String(value||'').length>length?'…':'');
 function node(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
@@ -41,7 +43,7 @@ function table(target,rows,columns,type){
       const td=node('td');
       if(field==='title'||field==='id'){
         const b=node('button',row[field]||row.id);
-        b.onclick=()=>{detail(type,row.id);if(type==='runs'){selectedRun=row.id;refresh();}if(type==='papers'){selectedPaper=row.id;selectedRun='';refresh();}};
+        b.onclick=()=>{detail(type,row.id);if(type==='runs'){selectedRun=row.id;refresh();}if(type==='papers'){selectedPaper=row.id;runOffset=0;selectedRun='';refresh();}};
         td.append(b);
         if(type==='runs'&&row.parent_id){const parent=node('button','父探索 ↗');parent.title=row.parent_id;parent.onclick=()=>selectRun(row.parent_id);td.append(node('br'),parent);}
       }else if(field==='status')td.append(node('span',row[field],'badge '+row[field]));
@@ -89,7 +91,17 @@ async function refresh(){
   if(busy){pending=true;return;}busy=true;
   try{
     const params=new URLSearchParams();if(selectedRun)params.set('run',selectedRun);if(selectedPaper)params.set('paper',selectedPaper);
-    const s=await get('/api/snapshot?'+params);$('database').textContent=s.database;$('counts').replaceChildren();
+    params.set('offset',runOffset);
+    const s=await get('/api/snapshot?'+params);
+    if(pending)return;
+    if(runOffset && !s.runs.length){runOffset=0;pending=true;return;}
+    const end=runOffset+s.runs.length;
+    $('runRange').textContent=s.run_total?('第 '+(runOffset+1)+'–'+end+' 条，共 '+s.run_total+' 条'):'共 0 条';
+    $('prevRuns').disabled=!runOffset;
+    $('nextRuns').disabled=end>=s.run_total;
+    $('prevRuns').onclick=()=>{runOffset=Math.max(0,s.run_offset-s.run_limit);$('runs').scrollTop=0;refresh();};
+    $('nextRuns').onclick=()=>{runOffset=end;$('runs').scrollTop=0;refresh();};
+    $('database').textContent=s.database;$('counts').replaceChildren();
     for(const [label,key] of [['论文','papers'],['探索','runs'],['迭代','iterations'],['核心事件','events']]){
       const c=node('div',undefined,'card');c.append(node('b',s.counts[key]),node('span',label));$('counts').append(c);
     }
@@ -108,8 +120,8 @@ async function refresh(){
   }catch(e){$('live').textContent='读取失败：'+e.message;}finally{busy=false;if(pending){pending=false;refresh();}}
 }
 $('searchForm').onsubmit=e=>{e.preventDefault();search().catch(e=>$('live').textContent=e.message);};
-$('reset').onclick=()=>{$('query').value='';selectedRun='';selectedPaper='';closeDetail();$('selected').textContent='最近 100 轮；选择会话查看完整谱系';$('searchSection').hidden=true;refresh();};
-$('paperFilter').onchange=e=>{selectedPaper=e.target.value;selectedRun='';$('selected').textContent='所选论文最近 100 轮';refresh();};
+$('reset').onclick=()=>{runOffset=0;$('query').value='';selectedRun='';selectedPaper='';closeDetail();$('selected').textContent='最近 100 轮；选择会话查看完整谱系';$('searchSection').hidden=true;refresh();};
+$('paperFilter').onchange=e=>{runOffset=0;selectedPaper=e.target.value;selectedRun='';$('selected').textContent='所选论文最近 100 轮';refresh();};
 $('close').onclick=closeDetail;
 refresh();setInterval(refresh,2000);
 </script></html>

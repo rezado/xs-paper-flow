@@ -17,11 +17,15 @@ def brief(row):
     return row
 
 
-def snapshot(store, run=None, paper=None):
-    with store.connect() as conn:
+def snapshot(store, run=None, paper=None, limit=100, offset=0):
+    if not 1 <= limit <= 1000 or offset < 0:
+        raise ValueError('Invalid run page (limit 1..1000, offset >= 0)')
+    with store.connect(readonly=True) as conn:
         counts = {t: conn.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in TABLES}
-        runs = [brief(r) for r in conn.execute('SELECT * FROM runs' + (' WHERE paper_id=?' if paper else '')
-                + ' ORDER BY updated_at DESC LIMIT 100', (paper,) if paper else ())]
+        where, args = (' WHERE paper_id=?', (paper,)) if paper else ('', ())
+        total = conn.execute('SELECT count(*) FROM runs' + where, args).fetchone()[0] if paper else counts['runs']
+        runs = [brief(r) for r in conn.execute('SELECT * FROM runs' + where
+                + ' ORDER BY updated_at DESC,id LIMIT ? OFFSET ?', (*args, limit, offset))]
         papers = [brief(r) for r in conn.execute('SELECT * FROM papers ORDER BY updated_at DESC LIMIT 100')]
         if run:
             iterations = [brief(r) for r in conn.execute('SELECT * FROM iterations WHERE run_id=? ORDER BY created_at,id', (run,))]
@@ -30,6 +34,7 @@ def snapshot(store, run=None, paper=None):
                 + (' WHERE r.paper_id=?' if paper else '') + ' ORDER BY i.updated_at DESC LIMIT 100', (paper,) if paper else ())]
         selected = conn.execute('SELECT * FROM runs WHERE id=?', (run,)).fetchone() if run else None
         return dict(database=str(store.path), counts=counts, runs=runs, papers=papers, iterations=iterations,
+                    run_total=total, run_limit=limit, run_offset=offset,
                     selected_run=brief(selected) if selected else None,
                     revision=conn.execute('SELECT coalesce(max(seq),0) FROM events').fetchone()[0])
 
@@ -39,29 +44,34 @@ def server(store, host='127.0.0.1', port=8765):
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            total = None
             parsed = urlparse(self.path)
             args = {k: v[-1] for k, v in parse_qs(parsed.query).items()}
             try:
                 if parsed.path == '/':
                     return self.reply(page, 'text/html; charset=utf-8')
                 if parsed.path == '/api/snapshot':
-                    result = snapshot(store, args.get('run'), args.get('paper'))
+                    result = snapshot(store, args.get('run'), args.get('paper'),
+                                      int(args.get('limit', 100)), int(args.get('offset', 0)))
                 elif parsed.path == '/api/search':
                     result = {k: [brief(r) for r in rows] for k, rows in store.search(args.get('q', ''),
                         int(args.get('limit', 30)), int(args.get('offset', 0))).items()}
                 elif parsed.path == '/api/record':
                     result = store.show(args.get('table', 'runs'), args.get('id', ''))
                 elif parsed.path.startswith('/api/') and parsed.path[5:] in TABLES:
-                    result = store.list(parsed.path[5:], limit=int(args.get('limit', 100)), offset=int(args.get('offset', 0)),
-                                        run=args.get('run'), status=args.get('status'), subsystem=args.get('subsystem'))
+                    result, total = store.list(parsed.path[5:], limit=int(args.get('limit', 100)),
+                                               offset=int(args.get('offset', 0)), run=args.get('run'),
+                                               status=args.get('status'), subsystem=args.get('subsystem'), with_total=True)
                 else:
                     return self.reply(b'Not found', 'text/plain', 404)
-                self.reply(encode(result).encode(), 'application/json; charset=utf-8')
+                self.reply(encode(result).encode(), 'application/json; charset=utf-8', total=total)
             except (ValueError, TimeoutError) as e:
                 self.reply(encode(dict(error=str(e))).encode(), 'application/json', 400 if isinstance(e, ValueError) else 503)
 
-        def reply(self, content, content_type, status=200):
+        def reply(self, content, content_type, status=200, total=None):
             self.send_response(status)
+            if total is not None:
+                self.send_header('X-Total-Count', str(total))
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(content)))
             self.send_header('Cache-Control', 'no-store')

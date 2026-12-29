@@ -1,10 +1,9 @@
-"""Shared exploration ledger. One short-lived SQLite connection per directory lock.
+"""Shared ledger with serialized writers and transactional SQLite readers.
 
-The shared default is NFS: never use WAL there. Atomic mkdir also serializes
-readers, avoiding reliance on cross-client SQLite byte-range locks. A crashed
-owner leaves a visible lock; recovery is explicit, never based on lock age.
+Use DELETE journaling on shared storage. Live reads require coherent SQLite
+byte-range locking across hosts. Use a quiescent snapshot if unavailable.
 """
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -103,7 +102,29 @@ class Store:
         self.timeout = timeout
 
     @contextmanager
-    def connect(self):
+    def connect(self, readonly=False):
+        if readonly:
+            if not self.path.is_file():
+                raise ValueError(f'Ledger not found: {self.path}. Check host, mount and --db before init.')
+            try:
+                with closing(sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True,
+                                             timeout=self.timeout)) as conn:
+                    conn.row_factory = sqlite3.Row
+                    conn.execute('PRAGMA query_only=ON')
+                    conn.execute('PRAGMA temp_store=MEMORY')
+                    # Pin one snapshot across all tables in a query or dashboard poll.
+                    conn.execute('BEGIN')
+                    if conn.execute('PRAGMA journal_mode').fetchone()[0] != 'delete':
+                        raise ValueError('Expected a DELETE journal ledger. Use a consistent snapshot under ~/.tmp.')
+                    version = conn.execute('PRAGMA user_version').fetchone()[0]
+                    if version != 2:
+                        raise ValueError(f'Unsupported database schema: {version}')
+                    yield conn
+            except sqlite3.OperationalError as exc:
+                raise ValueError(f'Cannot read {self.path}: {exc}. Check mount and SQLite locks, '
+                                 'or use a consistent snapshot under ~/.tmp.') from exc
+            return
+
         shared_dir(self.home)
         shared_dir(self.path.parent)
         deadline = time.monotonic() + self.timeout
@@ -160,7 +181,7 @@ class Store:
                 encode(json.loads(values[key]))
         for key in ('local_path', 'worktree', 'artifact_path', 'log_path'):
             if values.get(key):
-                values[key] = str(Path(values[key]).expanduser().absolute() if key == 'source_path' else Path(values[key]).expanduser().resolve())
+                values[key] = str(Path(values[key]).expanduser().resolve())
         if values.get('status') and values['status'] not in STATUSES:
             raise ValueError(f'Invalid status: {values["status"]}')
         columns = {r['name'] for r in conn.execute(f'PRAGMA table_info({table})')}
@@ -204,18 +225,18 @@ class Store:
     def show(self, table, key):
         if table not in TABLES:
             raise ValueError('Invalid table')
-        with self.connect() as conn:
+        with self.connect(readonly=True) as conn:
             row = conn.execute(f'SELECT * FROM {table} WHERE {"seq" if table == "events" else "id"}=?', (key,)).fetchone()
             if row is None:
                 raise ValueError(f'Unknown {table} record: {key}')
             return dict(row)
 
-    def list(self, table, limit=100, offset=0, run=None, status=None, subsystem=None):
+    def list(self, table, limit=100, offset=0, run=None, status=None, subsystem=None, *, with_total=False):
         if table not in TABLES or not 1 <= limit <= 1000 or offset < 0:
             raise ValueError('Invalid table or page (limit 1..1000)')
         clauses, args = [], []
         filters = dict(run_id=run, status=status, subsystem=subsystem)
-        with self.connect() as conn:
+        with self.connect(readonly=True) as conn:
             columns = {r['name'] for r in conn.execute(f'PRAGMA table_info({table})')}
             for field, value in filters.items():
                 if value is not None:
@@ -225,13 +246,19 @@ class Store:
                     args.append(value)
             where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
             order = 'seq' if table == 'events' else 'started_at' if table == 'imports' else 'updated_at'
-            return [dict(r) for r in conn.execute(f'SELECT * FROM {table}{where} ORDER BY {order} DESC LIMIT ? OFFSET ?', (*args, limit, offset))]
+            order = f'{order} DESC' + (',id' if table != 'events' else '')
+            rows = [dict(r) for r in conn.execute(f'SELECT * FROM {table}{where} ORDER BY {order} LIMIT ? OFFSET ?',
+                                                   (*args, limit, offset))]
+            if with_total:
+                total = conn.execute(f'SELECT count(*) FROM {table}{where}', args).fetchone()[0]
+                return rows, total
+            return rows
 
     def search(self, query, limit=50, offset=0):
         if not 1 <= limit <= 1000 or offset < 0:
             raise ValueError('Invalid search page')
         result = {}
-        with self.connect() as conn:
+        with self.connect(readonly=True) as conn:
             for table in ('papers', 'runs', 'iterations'):
                 columns = [r['name'] for r in conn.execute(f'PRAGMA table_info({table})') if r['type'] == 'TEXT']
                 clauses = ' OR '.join(f'instr(lower(coalesce({c},"")),lower(?))>0' for c in columns)
@@ -240,7 +267,7 @@ class Store:
         return result
 
     def stats(self):
-        with self.connect() as conn:
+        with self.connect(readonly=True) as conn:
             counts = {t: conn.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in TABLES}
             return dict(database=str(self.path), home=str(self.home), counts=counts,
                         revision=conn.execute('SELECT coalesce(max(seq),0) FROM events').fetchone()[0],

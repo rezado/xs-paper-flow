@@ -50,6 +50,15 @@ async function stop(process) {
   let service, browser, page, before, baseline, url, cleaned=false;
   const report={home,checks:[]};
   try {
+    if(isolated){
+      await cli('init');
+      await exec('python3',['-c',`import sys
+from xs_paper_flow.store import Store
+store=Store(sys.argv[1],sys.argv[1]+'/exploration.sqlite3')
+with store.connect() as conn:
+ for i in range(101):
+  store.put('runs',dict(id=f'R{i:03}',title=f'R{i:03}'),conn)`,home],{env});
+    }
     before=await cli('stats'); baseline=await fingerprint();
     service=spawn(entry,[...flags,'dashboard','--port','0'],{env,stdio:['ignore','pipe','pipe']});
     let stderr='';service.stderr.on('data',chunk=>stderr+=chunk);
@@ -66,6 +75,15 @@ async function stop(process) {
     page.on('pageerror',e=>errors.push(String(e)));
     await page.goto(url);
     await page.waitForFunction(()=>document.getElementById('live').textContent.includes('已同步'));
+    if(isolated){
+      assert.match(await page.locator('#runRange').innerText(),/共 101 条/);
+      await page.click('#nextRuns');
+      await page.getByRole('button',{name:'R000',exact:true}).waitFor();
+      assert(await page.locator('#nextRuns').isDisabled());
+      await page.click('#prevRuns');
+      await page.getByRole('button',{name:'R100',exact:true}).waitFor();
+      report.checks.push('Run pagination exposes R000 beyond the first 100 records');
+    }
     let start=performance.now();
     await cli('paper','--id',ids[1],'--title',ids[1],'--subsystem','live-test');
     const title=tag+' <script>window.xpfInjected=1</script>';

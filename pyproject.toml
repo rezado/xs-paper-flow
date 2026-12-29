@@ -9,6 +9,9 @@ description = "Minimal shared ledger and live dashboard for microarchitecture ex
 requires-python = ">=3.11"
 dependencies = []
 
+[project.optional-dependencies]
+png = ["Pillow"]
+
 [project.scripts]
 xs-paper-flow = "xs_paper_flow.__main__:main"
 xpf = "xs_paper_flow.__main__:main"
@@ -17,4 +20,9 @@ xpf = "xs_paper_flow.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-xs_paper_flow = ["dashboard.html", "ai_entrypoint.md"]
+xs_paper_flow = ["dashboard.html", "ai_entrypoint.md", "report_standard.md"]
+
+[tool.pytest.ini_options]
+# Archived simulator trees under experiments/ contain their own test scripts.
+testpaths = ["tests"]
+pythonpath = ["src"]

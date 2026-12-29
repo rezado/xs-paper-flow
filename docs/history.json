@@ -15,6 +15,7 @@
       "log_path": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_discovery_playbook.md",
       "provenance": {
         "source": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_discovery_playbook.md",
+        "archive_path": "/nfs/home/share/perf-explore/references/prefetch_discovery_playbook.md",
         "historical": true,
         "revalidated": false
       },
@@ -35,6 +36,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_discovery_playbook.md",
+            "archive_path": "/nfs/home/share/perf-explore/references/prefetch_discovery_playbook.md",
             "historical": true,
             "revalidated": false
           }
@@ -56,6 +58,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_discovery_playbook.md",
+            "archive_path": "/nfs/home/share/perf-explore/references/prefetch_discovery_playbook.md",
             "historical": true,
             "revalidated": false
           },
@@ -77,6 +80,7 @@
       "log_path": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_agent_v2_report.md",
       "provenance": {
         "source": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_agent_v2_report.md",
+        "archive_path": "/nfs/home/share/perf-explore/references/prefetch_agent_v2_report.md",
         "historical": true,
         "revalidated": false
       },
@@ -98,6 +102,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_agent_v2_report.md",
+            "archive_path": "/nfs/home/share/perf-explore/references/prefetch_agent_v2_report.md",
             "historical": true,
             "revalidated": false
           }
@@ -119,6 +124,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/.tmp/prefetch-context/prefetch_agent_v2_report.md",
+            "archive_path": "/nfs/home/share/perf-explore/references/prefetch_agent_v2_report.md",
             "historical": true,
             "revalidated": false
           }
@@ -139,6 +145,7 @@
       "log_path": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
       "provenance": {
         "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+        "archive_path": "/nfs/home/share/perf-explore/references/clean_first_plru.evidence.json",
         "historical": true,
         "revalidated": false
       },
@@ -170,6 +177,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "archive_path": "/nfs/home/share/perf-explore/references/clean_first_plru.evidence.json",
             "historical": true,
             "revalidated": false
           }
@@ -201,6 +209,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "archive_path": "/nfs/home/share/perf-explore/references/clean_first_plru.evidence.json",
             "historical": true,
             "revalidated": false
           }
@@ -232,6 +241,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "archive_path": "/nfs/home/share/perf-explore/references/clean_first_plru.evidence.json",
             "historical": true,
             "revalidated": false
           }
@@ -263,6 +273,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "archive_path": "/nfs/home/share/perf-explore/references/clean_first_plru.evidence.json",
             "historical": true,
             "revalidated": false
           }
@@ -294,6 +305,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "archive_path": "/nfs/home/share/perf-explore/references/clean_first_plru.evidence.json",
             "historical": true,
             "revalidated": false
           }
@@ -325,6 +337,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "archive_path": "/nfs/home/share/perf-explore/references/clean_first_plru.evidence.json",
             "historical": true,
             "revalidated": false
           }
@@ -356,6 +369,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/work/xs-paper-flow/docs/examples/clean_first_plru.evidence.json",
+            "archive_path": "/nfs/home/share/perf-explore/references/clean_first_plru.evidence.json",
             "historical": true,
             "revalidated": false
           },
@@ -377,6 +391,7 @@
       "log_path": "/nfs/home/wujiabin/.tmp/prefetch-context/uarch_squeeze_l1d_d2_report.md",
       "provenance": {
         "source": "/nfs/home/wujiabin/.tmp/prefetch-context/uarch_squeeze_l1d_d2_report.md",
+        "archive_path": "/nfs/home/share/perf-explore/references/uarch_squeeze_l1d_d2_report.md",
         "historical": true,
         "revalidated": false
       },
@@ -397,6 +412,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/.tmp/prefetch-context/uarch_squeeze_l1d_d2_report.md",
+            "archive_path": "/nfs/home/share/perf-explore/references/uarch_squeeze_l1d_d2_report.md",
             "historical": true,
             "revalidated": false
           }
@@ -418,6 +434,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/.tmp/prefetch-context/uarch_squeeze_l1d_d2_report.md",
+            "archive_path": "/nfs/home/share/perf-explore/references/uarch_squeeze_l1d_d2_report.md",
             "historical": true,
             "revalidated": false
           }
@@ -437,6 +454,7 @@
       "log_path": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221/report.md",
       "provenance": {
         "source": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221/report.md",
+        "archive_path": "/nfs/home/share/perf-explore/references/prefetch-dram100ns-20261221/report.md",
         "historical": true,
         "revalidated": false
       },
@@ -457,6 +475,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221/report.md",
+            "archive_path": "/nfs/home/share/perf-explore/references/prefetch-dram100ns-20261221/report.md",
             "historical": true,
             "revalidated": false
           }
@@ -478,6 +497,7 @@
           },
           "evidence": {
             "source": "/nfs/home/wujiabin/work/reports/prefetch-dram100ns-20261221/report.md",
+            "archive_path": "/nfs/home/share/perf-explore/references/prefetch-dram100ns-20261221/report.md",
             "historical": true,
             "revalidated": false
           },

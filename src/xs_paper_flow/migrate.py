@@ -215,7 +215,7 @@ def _import_root(store, root):
             metadata = json.loads(old['metadata_json']) if old else {}
             metadata.update(sha256=asset['sha256'], bytes=asset['bytes'])
             metadata['original_names'] = sorted(set(metadata.get('original_names', []) + [source.name]))
-            metadata['source_paths'] = sorted(set(metadata.get('source_paths', []) + [str(source)]))
+            metadata['source_paths'] = sorted(set(metadata.get('source_paths', []) + [metadata.get('source_path', str(source)), str(source)]))
             put('papers', dict(id=pid, title=old['title'] if old else source.stem,
                               local_path=asset['local_path'], metadata_json=metadata))
             paper_ids.add(pid)
@@ -312,7 +312,7 @@ def _import_root(store, root):
 
 
 def verify(store, full=False):
-    with store.connect() as conn:
+    with store.connect(readonly=True) as conn:
         integrity = conn.execute('PRAGMA integrity_check').fetchone()[0]
         foreign_keys = [tuple(r) for r in conn.execute('PRAGMA foreign_key_check')]
         papers = [dict(r) for r in conn.execute('SELECT * FROM papers WHERE local_path IS NOT NULL')]

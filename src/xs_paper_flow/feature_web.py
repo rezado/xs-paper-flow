@@ -59,6 +59,9 @@ def feature_data(feature):
     item['pr_numbers'] = list(dict.fromkeys(re.findall(r'#(\d+)', feature['title'])))
     item['pr_links'] = [github(feature['platform'], 'pull', n) for n in item['pr_numbers']]
     item['commit_link'] = github(feature['platform'], 'commit', feature['target_commit']) if feature['target_commit'] else None
+    if feature['source'] == 'experiment' and feature['scope_kind'] == 'measured_profile':
+        # Local configurations may share an unpublished commit and are not commit history.
+        item['commit_link'] = None
     return item
 
 
@@ -66,7 +69,7 @@ def retrieval_index(features):
     clean = [v for v in features if v['granularity'] in f.CLEAN]
     docs = {v['feature_id']: Counter(f.tokens(v['title']+' '+v['description']+' '+' '.join(v['paths']))) for v in features}
     df = Counter(w for v in clean for w in docs[v['feature_id']])
-    file_df = Counter(p for v in clean for p in set(v['paths']))
+    file_df = Counter(p for v in clean for p in sorted(set(v['paths'])))
     squares = defaultdict(list)
     for v in clean:
         r = f.primary_result(v)
